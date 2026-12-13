@@ -31,7 +31,7 @@ test('muestra los bloqueos, avisa uno nuevo y dice si se cae el servidor', async
   await clock.advance(1000)
   expect(await term.find({ type: 'Text', text: /Bloqueo nuevo: Beto/ })).toBeDefined()
   // Un nombre con símbolos no puede romper el dibujo.
-  expect((await drawing()).includes('Bloqueo nuevo: Beto &#60;b&#62;&#38;')).toBe(true)
+  expect((await drawing()).includes('Beto &#60;b&#62;&#38; recién')).toBe(true)
   isDown = true
   await clock.advance(1000)
   expect((await drawing()).includes('Sin conexión')).toBe(true)
