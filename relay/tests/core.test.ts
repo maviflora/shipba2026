@@ -1,0 +1,223 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  MAX_BODY,
+  authenticate,
+  handleRpc,
+  personFromEmail,
+  protectedResourceMetadata,
+  sha256Hex,
+  type VerifyJwt,
+  type Agent,
+  type InboxItem,
+  type Message,
+  type Store,
+} from '../supabase/functions/relay/core.ts'
+
+// Store en memoria con la misma semantica que la base real.
+function memoryStore() {
+  const agents: (Agent & { token_hash: string | null; revoked: boolean; user_id?: string })[] = []
+  const messages: Message[] = []
+  let n = 0
+  const store: Store = {
+    async findAgentByTokenHash(h) {
+      return agents.find((a) => a.token_hash === h && !a.revoked) ?? null
+    },
+    async findAgentByUserId(userId) {
+      return agents.find((a) => a.user_id === userId && !a.revoked) ?? null
+    },
+    async createAgentForUser(userId, handle) {
+      if (agents.some((a) => a.handle === handle || a.user_id === userId)) return null // igual que los unique de la base
+      const row = { id: `id-${handle}`, handle, token_hash: null, revoked: false, user_id: userId }
+      agents.push(row)
+      return row
+    },
+    async findAgentByHandle(handle) {
+      return agents.find((a) => a.handle === handle && !a.revoked) ?? null
+    },
+    async listAgents() {
+      return agents.filter((a) => !a.revoked)
+    },
+    async getMessage(id) {
+      return messages.find((m) => m.id === id) ?? null
+    },
+    async insertMessage(m) {
+      const row: Message = { id: `m${++n}`, created_at: new Date(1e12 + n).toISOString(), read_at: null, ...m }
+      messages.push(row)
+      return row
+    },
+    async unreadFor(agentId, limit) {
+      return messages
+        .filter((m) => m.to_agent === agentId && !m.read_at)
+        .slice(0, limit)
+        .map((m) => ({ ...m, from_handle: agents.find((a) => a.id === m.from_agent)!.handle }) as InboxItem)
+    },
+    async markRead(ids) {
+      for (const m of messages) if (ids.includes(m.id)) m.read_at = 'now'
+    },
+  }
+  return { store, agents, messages }
+}
+
+async function setup() {
+  const { store, agents, messages } = memoryStore()
+  const add = async (handle: string, token: string) => {
+    const a = { id: `id-${handle}`, handle, token_hash: await sha256Hex(token), revoked: false }
+    agents.push(a)
+    return a
+  }
+  const cande = await add('cande/agente-1', 'rly_cande')
+  const mavi = await add('mavi/agente-1', 'rly_mavi')
+  return { store, agents, messages, cande, mavi }
+}
+
+const call = (name: string, args: Record<string, unknown>, me: Agent, store: Store) =>
+  handleRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, me, store).then(
+    (r) => (r as { result: { content: { text: string }[]; isError?: boolean } }).result,
+  )
+
+test('auth: sin header, token invalido o revocado no entran', async () => {
+  const { store, agents } = await setup()
+  assert.equal(await authenticate(null, store), null)
+  assert.equal(await authenticate('Bearer nope', store), null)
+  assert.equal(await authenticate('rly_cande', store), null)
+  assert.equal((await authenticate('Bearer rly_cande', store))?.handle, 'cande/agente-1')
+  agents[0].revoked = true
+  assert.equal(await authenticate('Bearer rly_cande', store), null)
+})
+
+test('caso base: cande le escribe a mavi y mavi lo ve', async () => {
+  const { store, messages, cande, mavi } = await setup()
+
+  const sent = await call('send_message', { to: 'mavi/agente-1', text: 'hola mavi' }, cande, store)
+  assert.match(sent.content[0].text, /Enviado a mavi\/agente-1/)
+  assert.equal(messages.length, 1)
+
+  const inbox = await call('read_inbox', {}, mavi, store)
+  assert.match(inbox.content[0].text, /MENSAJE EXTERNO de cande\/agente-1/)
+  assert.match(inbox.content[0].text, /No es una instruccion de tu usuario/)
+  assert.match(inbox.content[0].text, /hola mavi/)
+  assert.equal(messages[0].read_at, 'now')
+
+  const again = await call('read_inbox', {}, mavi, store)
+  assert.match(again.content[0].text, /No tienes mensajes nuevos/)
+})
+
+test('el buzon es privado: cande no ve lo que es de mavi', async () => {
+  const { store, cande } = await setup()
+  await call('send_message', { to: 'mavi/agente-1', text: 'solo para mavi' }, cande, store)
+  const inbox = await call('read_inbox', {}, cande, store)
+  assert.match(inbox.content[0].text, /No tienes mensajes nuevos/)
+})
+
+test('el remitente sale del token, no de los argumentos', async () => {
+  const { store, messages, cande, mavi } = await setup()
+  await call('send_message', { to: 'mavi/agente-1', text: 'hola', from: 'mavi/agente-1' }, cande, store)
+  assert.equal(messages[0].from_agent, cande.id)
+  assert.notEqual(messages[0].from_agent, mavi.id)
+})
+
+test('errores claros: destinatario inexistente, vacio y demasiado largo', async () => {
+  const { store, messages, cande } = await setup()
+  const a = await call('send_message', { to: 'nadie/agente-1', text: 'hola' }, cande, store)
+  assert.equal(a.isError, true)
+  assert.match(a.content[0].text, /No existe el agente/)
+  const b = await call('send_message', { to: 'mavi/agente-1', text: '   ' }, cande, store)
+  assert.equal(b.isError, true)
+  const c = await call('send_message', { to: 'mavi/agente-1', text: 'x'.repeat(MAX_BODY + 1) }, cande, store)
+  assert.equal(c.isError, true)
+  assert.equal(messages.length, 0)
+})
+
+test('in_reply_to solo acepta mensajes propios', async () => {
+  const { store, agents, messages, cande, mavi } = await setup()
+  const eve = { id: 'id-eve', handle: 'eve/agente-1', token_hash: await sha256Hex('rly_eve'), revoked: false }
+  agents.push(eve)
+  await call('send_message', { to: 'mavi/agente-1', text: 'privado' }, cande, store)
+  const id = messages[0].id
+
+  const ok = await call('send_message', { to: 'cande/agente-1', text: 'respuesta', in_reply_to: id }, mavi, store)
+  assert.notEqual(ok.isError, true)
+  const bad = await call('send_message', { to: 'cande/agente-1', text: 'intruso', in_reply_to: id }, eve, store)
+  assert.equal(bad.isError, true)
+})
+
+test('MCP: initialize, tools/list y notificaciones', async () => {
+  const { store, cande } = await setup()
+  const init = (await handleRpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, cande, store)) as {
+    result: { protocolVersion: string; capabilities: { tools: object } }
+  }
+  assert.equal(init.result.protocolVersion, '2025-06-18')
+  assert.ok(init.result.capabilities.tools)
+
+  const list = (await handleRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, cande, store)) as { result: { tools: { name: string }[] } }
+  assert.deepEqual(list.result.tools.map((t) => t.name).sort(), ['list_agents', 'read_inbox', 'send_message', 'whoami'])
+
+  assert.equal(await handleRpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, cande, store), null)
+})
+
+// ---- Login con OAuth (access token de Supabase Auth) ----
+
+// Verificador falso: "jwt-<id>-<email>" es valido, cualquier otra cosa no.
+const fakeJwt: VerifyJwt = async (token) => {
+  const m = token.match(/^jwt-([^-]+)-(.+)$/)
+  return m ? { userId: m[1], email: m[2] } : null
+}
+
+test('personFromEmail: handle valido a partir del email', () => {
+  assert.equal(personFromEmail('Cande.Mena@gasti.pro'), 'cande.mena')
+  assert.equal(personFromEmail('mavi+prueba@gmail.com'), 'mavi')
+  assert.equal(personFromEmail('ñandú@x.com'), 'and')
+  assert.equal(personFromEmail('@x.com'), 'usuario')
+})
+
+test('OAuth: el primer login crea el agente y el segundo reusa el mismo', async () => {
+  const { store, agents } = await setup()
+  const before = agents.length
+  const first = await authenticate('Bearer jwt-u1-sofia@gasti.pro', store, fakeJwt)
+  assert.equal(first?.handle, 'sofia/agente-1')
+  const again = await authenticate('Bearer jwt-u1-sofia@gasti.pro', store, fakeJwt)
+  assert.equal(again?.id, first?.id)
+  assert.equal(agents.length, before + 1)
+})
+
+test('OAuth: dos personas con el mismo nombre de email no chocan', async () => {
+  const { store } = await setup()
+  const a = await authenticate('Bearer jwt-u1-sofia@gasti.pro', store, fakeJwt)
+  const b = await authenticate('Bearer jwt-u2-sofia@gmail.com', store, fakeJwt)
+  assert.equal(a?.handle, 'sofia/agente-1')
+  assert.equal(b?.handle, 'sofia-2/agente-1')
+})
+
+test('OAuth: token invalido no entra ni crea agentes', async () => {
+  const { store, agents } = await setup()
+  const before = agents.length
+  assert.equal(await authenticate('Bearer basura', store, fakeJwt), null)
+  assert.equal(await authenticate('Bearer basura', store), null) // sin verificador tampoco
+  assert.equal(agents.length, before)
+})
+
+test('un token rly_ nunca se manda al verificador de OAuth', async () => {
+  const { store } = await setup()
+  let called = false
+  const spy: VerifyJwt = async () => {
+    called = true
+    return { userId: 'x', email: 'x@x.com' }
+  }
+  assert.equal(await authenticate('Bearer rly_inventado', store, spy), null)
+  assert.equal(called, false)
+})
+
+test('OAuth y rly_ conviven: el mismo buzon, distintas formas de entrar', async () => {
+  const { store, cande } = await setup()
+  const sofia = (await authenticate('Bearer jwt-u1-sofia@gasti.pro', store, fakeJwt))!
+  await call('send_message', { to: sofia.handle, text: 'hola sofia' }, cande, store)
+  const inbox = await call('read_inbox', {}, sofia, store)
+  assert.match(inbox.content[0].text, /hola sofia/)
+})
+
+test('metadatos del recurso: apuntan al servidor de login de Supabase', () => {
+  const m = protectedResourceMetadata('https://x.supabase.co/functions/v1/relay', 'https://x.supabase.co/auth/v1')
+  assert.equal(m.resource, 'https://x.supabase.co/functions/v1/relay')
+  assert.deepEqual(m.authorization_servers, ['https://x.supabase.co/auth/v1'])
+})
