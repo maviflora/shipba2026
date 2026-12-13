@@ -19,20 +19,23 @@ test('muestra los bloqueos, avisa uno nuevo y dice si se cae el servidor', async
   })
   await $.command.run({ command: 'panel', args: '' } as never)
 
-  for (const surface of ['desktop', 'terminal'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: /En vivo/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Ana/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Bloqueo nuevo/ })).toBeUndefined()
-    await ui.unmount()
-  }
+  // En la terminal, por sus textos. En Desktop, por el dibujo.
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await term.find({ type: 'Text', text: /En vivo/ })).toBeDefined()
+  expect(await term.find({ type: 'Text', text: /Ana/ })).toBeDefined()
+  expect(await term.find({ type: 'Text', text: /Bloqueo nuevo/ })).toBeUndefined()
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  events = [block('2', 'Beto'), ...events]
+  const drawing = async () => String((await ui.find({ type: 'Svg' }))?.props.source)
+  expect((await drawing()).includes('Ana')).toBe(true)
+  events = [block('2', 'Beto <b>&'), ...events]
   await clock.advance(1000)
-  expect(await ui.find({ type: 'Text', text: /Bloqueo nuevo: Beto/ })).toBeDefined()
+  expect(await term.find({ type: 'Text', text: /Bloqueo nuevo: Beto/ })).toBeDefined()
+  // Un nombre con símbolos no puede romper el dibujo.
+  expect((await drawing()).includes('Bloqueo nuevo: Beto &#60;b&#62;&#38;')).toBe(true)
   isDown = true
   await clock.advance(1000)
-  expect(await ui.find({ type: 'Text', text: /Sin conexión/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Ana/ })).toBeDefined()
+  expect((await drawing()).includes('Sin conexión')).toBe(true)
+  expect((await drawing()).includes('Ana')).toBe(true)
+  await term.unmount()
   await ui.unmount()
 })
