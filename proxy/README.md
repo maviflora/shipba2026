@@ -30,9 +30,10 @@ copiar la `https://hooks.slack.com/services/...`.
 
 Las reglas son datos, no están escritas en el hook:
 
-1. **Reglas de gitleaks** (`rules/gitleaks.ts`): más de 200 formatos de claves de servicios
-   (Stripe, AWS, OpenAI, Anthropic, Slack…), con licencia MIT. Se regeneran con
-   `python3 scripts/gitleaks-a-ts.py gitleaks.toml > rules/gitleaks.ts`.
+1. **Reglas de gitleaks**, más de 200 formatos de claves de servicios (Stripe, AWS, OpenAI,
+   Anthropic, Slack…), licencia MIT. Al abrir Claude Code se bajan **directo del repositorio
+   de gitleaks** (`gitleaksUrl`), así cada regla nueva llega sola. Sin internet se usa la copia
+   `rules/gitleaks.ts`, que se regenera con `python3 scripts/gitleaks-a-ts.py gitleaks.toml > rules/gitleaks.ts`.
 2. **Reglas propias** (`rules/locales.ts`): sello CONFIDENCIAL, CUIT/CUIL, tarjeta (Luhn),
    CBU (dígito verificador), contraseñas con nombre y claves en URLs.
 3. **Entropía**: un texto largo y al azar que ninguna regla reconoce se **avisa** (🟡) pero no se frena.

@@ -27,6 +27,12 @@
       "title": "Reglas de IT",
       "description": "URL de un JSON con reglas extra (kind, regex, flags, level, keywords, check). Vacía: sólo las reglas que trae el mod.",
       "default": ""
+    },
+    "gitleaksUrl": {
+      "type": "string",
+      "title": "Reglas de gitleaks",
+      "description": "De dónde se bajan las reglas de claves al abrir Claude Code. Vacía: sólo la copia que trae el mod.",
+      "default": "https://raw.githubusercontent.com/gitleaks/gitleaks/master/config/gitleaks.toml"
     }
   }
 }

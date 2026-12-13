@@ -2,7 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Alarm, LogEntry } from '../types'
-import { detect, useExtraRules, warnings } from './detector'
+import { detect, useExtraRules, useGitleaks, warnings } from './detector'
+import { GITLEAKS_URL, parseGitleaks } from './gitleaks'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
 import { notifySlack } from './slack'
 
@@ -75,12 +76,19 @@ export const register: Register = (on, options) => {
     slack: String(options.slackWebhookUrl ?? '').trim(),
   }
   const rulesUrl = String(options.reglasUrl ?? '').trim()
+  const gitleaksUrl = String(options.gitleaksUrl ?? GITLEAKS_URL).trim()
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'proxy',
       description: 'Muestra las últimas llamadas que pasaron por el proxy',
     })
+    // Las reglas de gitleaks al día, directo de su repositorio. Sin internet: la copia del mod.
+    if (gitleaksUrl !== '')
+      try {
+        const res = await $.http.fetch(gitleaksUrl, { method: 'GET', timeoutMs: 6000 })
+        if (res.ok) useGitleaks(parseGitleaks(res.text))
+      } catch {}
     // Reglas que IT administra en un solo lugar. Si no responde, quedan las que vienen con el mod.
     if (rulesUrl !== '')
       try {

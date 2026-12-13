@@ -2,7 +2,7 @@
 // Devuelve sólo el tipo, nunca el dato.
 //
 // Tres capas, todas como datos y no escritas en el hook:
-// 1. Reglas de gitleaks (rules/gitleaks.ts): más de 200 formatos de claves de servicios conocidos.
+// 1. Reglas de gitleaks, bajadas de su repositorio (rules/gitleaks.ts es la copia sin internet).
 // 2. Reglas propias (rules/locales.ts y las que IT sume por URL): datos personales, sellos, etc.
 // 3. Entropía: un texto largo y "al azar" parece una clave aunque no tenga formato conocido (🟡 aviso).
 
@@ -97,8 +97,23 @@ const compileData = (rule: DataRule, i: number): Compiled => {
   }
 }
 
-const BUILT_IN = [...GITLEAKS.map(compileSecret), ...LOCALES.map(compileData)]
+let gitleaks = GITLEAKS.map(compileSecret)
+const LOCAL = LOCALES.map(compileData)
 let extra: Compiled[] = []
+
+// Reglas de gitleaks bajadas de su repositorio. Reemplazan a la copia que trae el mod
+// sólo si llegaron bien; una regla que JavaScript no entiende se saltea.
+export function useGitleaks(rules: SecretRule[]) {
+  const compiled = rules.flatMap(rule => {
+    try {
+      return [compileSecret(rule)]
+    } catch {
+      return []
+    }
+  })
+  if (compiled.length >= 50) gitleaks = compiled
+  return gitleaks.length
+}
 
 // Reglas que suma IT (por ejemplo desde `reglasUrl`). Una regla mal escrita se saltea, no rompe el control.
 export function useExtraRules(rules: unknown) {
@@ -128,7 +143,7 @@ function looksRandom(token: string) {
 export function scan(text: string): Finding[] {
   const lower = text.toLowerCase()
   const found = new Map<string, Finding>()
-  for (const rule of [...BUILT_IN, ...extra]) {
+  for (const rule of [...gitleaks, ...LOCAL, ...extra]) {
     if (rule.keywords?.length && !rule.keywords.some(k => lower.includes(k))) continue
     if (found.get(rule.kind)?.level === 'block') continue
     for (const m of text.matchAll(rule.re))

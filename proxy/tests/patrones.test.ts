@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { detect, entropy, useExtraRules, warnings } from '../hooks/detector'
+import { detect, entropy, useExtraRules, useGitleaks, warnings } from '../hooks/detector'
+import { parseGitleaks } from '../hooks/gitleaks'
+import { GITLEAKS } from '../rules/gitleaks'
 
 const send = (text: string) => ({ text, wait: false, origin: { kind: 'user' } }) as never
 
@@ -37,4 +39,12 @@ test('IT suma reglas como datos, y una mal escrita no rompe nada', () => {
 test('la entropía separa claves de palabras', () => {
   expect(entropy('q8Fz2Lm9Xv4Tr7Wp1Ks6')).toBeGreaterThan(4)
   expect(entropy('aaaaaaaaaaaa')).toBe(0)
+})
+
+test('lee el TOML de gitleaks, y si llega roto sigue con la copia', () => {
+  const toml = `[[rules]]\nid = "demo"\nregex = \'\'\'(?i)\\bDEMO-[a-z]{8}\\b\'\'\'\nkeywords = ["demo-"]\n`.repeat(60)
+  expect(useGitleaks(parseGitleaks(toml))).toBe(60)
+  expect(detect('ojo DEMO-abcdEFGH')).toContain('clave de API o token')
+  expect(useGitleaks(parseGitleaks('no es un toml'))).toBe(60)
+  useGitleaks(GITLEAKS)
 })
