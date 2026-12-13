@@ -18,6 +18,10 @@ h2 { font-size: 14px; font-weight: 500; color: var(--muted); }
 .muted { color: var(--muted); }
 .live { font-size: 14px; font-weight: 600; white-space: nowrap; border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; background: var(--surface); }
 .live.off { border-color: var(--critical); }
+.actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.slack { font-size: 14px; font-weight: 600; white-space: nowrap; border-radius: 99px; padding: 6px 14px; color: #fff; background: #4a154b; text-decoration: none; }
+.slack:hover { background: #611f69; }
+.slack.on { color: var(--text); background: var(--surface); border: 1px solid var(--line); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
 .alert { min-height: 68px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; color: var(--muted); background: var(--surface); }
 .alert.on { background: #b3202c; border-color: #b3202c; color: #fff; font-size: 19px; animation: blink 0.35s steps(2, jump-none) 6 alternate; }

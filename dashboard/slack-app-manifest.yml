@@ -1,0 +1,16 @@
+# Crear la app en https://api.slack.com/apps > Create New App > From a manifest,
+# pegando esto. Cambiá la URL por la del dashboard publicado (Slack pide https).
+display_information:
+  name: Proxy de datos confidenciales
+  description: Avisa a IT cuando se frena un dato confidencial antes de llegar a Claude
+  background_color: "#191919"
+oauth_config:
+  redirect_urls:
+    - https://TU-DASHBOARD.vercel.app/api/slack/callback
+  scopes:
+    bot:
+      - incoming-webhook
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

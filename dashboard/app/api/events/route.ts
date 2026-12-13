@@ -1,4 +1,6 @@
 import { addEvent, listEvents, parseEvent } from '@/lib/events'
+import { after } from 'next/server'
+import { notifySlack } from '@/lib/slack'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,5 +13,6 @@ export async function POST(request: Request) {
   const event = parseEvent(await request.json().catch(() => null))
   if (event === null) return Response.json({ error: 'evento inválido' }, { status: 400 })
   addEvent(event)
+  after(() => notifySlack(event))
   return Response.json({ id: event.id }, { status: 201 })
 }
