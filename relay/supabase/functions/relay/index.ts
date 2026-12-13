@@ -81,6 +81,17 @@ const store: Store = {
       from_handle: sender.handle,
     })) as InboxItem[]
   },
+  async peekUnread(agentId, limit) {
+    const { data, error } = await db
+      .from('messages')
+      .select('id, sender:agents!messages_from_agent_fkey(handle)')
+      .eq('to_agent', agentId)
+      .is('read_at', null)
+      .order('created_at')
+      .limit(limit)
+    if (error) fail(error)
+    return ((data ?? []) as unknown as { id: string; sender: { handle: string } }[]).map((m) => ({ id: m.id, from_handle: m.sender.handle }))
+  },
   async markRead(ids) {
     const { error } = await db.from('messages').update({ read_at: new Date().toISOString() }).in('id', ids)
     if (error) fail(error)
