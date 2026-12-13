@@ -1,0 +1,40 @@
+import { expect, test } from 'claude-code/testing'
+
+import { detect, entropy, useExtraRules, warnings } from '../hooks/detector'
+
+const send = (text: string) => ({ text, wait: false, origin: { kind: 'user' } }) as never
+
+test('las reglas de gitleaks reconocen claves con su formato real', () => {
+  // Inventada, armada por partes.
+  const key = ['sk', 'ant', 'api03', 'FAKEdemo1234'.repeat(8) + 'abcdefghi'].join('-') + 'AA'
+  expect(detect(`usá ${key}`)).toContain('clave de API o token')
+})
+
+test('frena un CBU válido y no un número cualquiera', () => {
+  expect(detect('CBU 2850590940090418135201')).toContain('CBU')
+  expect(detect('pedido 1234567890123456789012')).toEqual([])
+})
+
+test('un texto al azar se avisa pero no se frena', async ($, on) => {
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => { toasts.push(String((e as { text?: string }).text ?? e)); return { value: undefined } })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const text = 'guardá este valor q8Fz2Lm9Xv4Tr7Wp1Ks6Hd3Ny5Bc'
+  expect(detect(text)).toEqual([])
+  expect(warnings(text)).toEqual(['posible clave'])
+  expect((await $.prompt.submit(send(text))).drop).toBeUndefined()
+})
+
+test('IT suma reglas como datos, y una mal escrita no rompe nada', () => {
+  expect(useExtraRules([
+    { kind: 'proyecto secreto', regex: String.raw`\bProyecto Fénix\b`, flags: 'i' },
+    { kind: 'rota', regex: '(' },
+  ])).toBe(1)
+  expect(detect('arranquemos el proyecto fénix')).toContain('proyecto secreto')
+  useExtraRules([])
+})
+
+test('la entropía separa claves de palabras', () => {
+  expect(entropy('q8Fz2Lm9Xv4Tr7Wp1Ks6')).toBeGreaterThan(4)
+  expect(entropy('aaaaaaaaaaaa')).toBe(0)
+})

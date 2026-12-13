@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Alarm, LogEntry } from '../types'
-import { detect } from './detector'
+import { detect, useExtraRules, warnings } from './detector'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
 import { notifySlack } from './slack'
 
@@ -74,12 +74,19 @@ export const register: Register = (on, options) => {
     person: String(options.persona ?? ''),
     slack: String(options.slackWebhookUrl ?? '').trim(),
   }
+  const rulesUrl = String(options.reglasUrl ?? '').trim()
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'proxy',
       description: 'Muestra las últimas llamadas que pasaron por el proxy',
     })
+    // Reglas que IT administra en un solo lugar. Si no responde, quedan las que vienen con el mod.
+    if (rulesUrl !== '')
+      try {
+        const res = await $.http.fetch(rulesUrl, { method: 'GET', timeoutMs: 4000 })
+        if (res.ok) useExtraRules(JSON.parse(res.text))
+      } catch {}
     return next(e)
   })
 
@@ -102,6 +109,9 @@ export const register: Register = (on, options) => {
     }
     if (found.size === 0) {
       await update($, alarm, () => null)
+      // 🟡 Parece una clave pero no hay certeza: se avisa y se deja pasar.
+      const doubts = warnings(e.text)
+      if (doubts.length > 0) $.ui.toast(`⚠️ Ojo: tu mensaje parece tener ${doubts.join(', ')}. Si es una clave real, no la compartas.`)
       return next(e)
     }
 

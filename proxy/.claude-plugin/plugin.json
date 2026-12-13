@@ -21,6 +21,12 @@
       "title": "Webhook de Slack",
       "description": "URL de un Incoming Webhook (https://hooks.slack.com/services/...). Vacía: no se avisa a Slack.",
       "default": ""
+    },
+    "reglasUrl": {
+      "type": "string",
+      "title": "Reglas de IT",
+      "description": "URL de un JSON con reglas extra (kind, regex, flags, level, keywords, check). Vacía: sólo las reglas que trae el mod.",
+      "default": ""
     }
   }
 }

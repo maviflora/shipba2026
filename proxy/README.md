@@ -25,3 +25,18 @@ También se publica en un canal de Slack si se completa `slackWebhookUrl`, con l
 que ve el dashboard. Para sacar la URL: https://api.slack.com/apps → Create New App →
 From scratch → Incoming Webhooks → activar → Add New Webhook → elegir el canal, y
 copiar la `https://hooks.slack.com/services/...`.
+
+## Cómo detecta
+
+Las reglas son datos, no están escritas en el hook:
+
+1. **Reglas de gitleaks** (`rules/gitleaks.ts`): más de 200 formatos de claves de servicios
+   (Stripe, AWS, OpenAI, Anthropic, Slack…), con licencia MIT. Se regeneran con
+   `python3 scripts/gitleaks-a-ts.py gitleaks.toml > rules/gitleaks.ts`.
+2. **Reglas propias** (`rules/locales.ts`): sello CONFIDENCIAL, CUIT/CUIL, tarjeta (Luhn),
+   CBU (dígito verificador), contraseñas con nombre y claves en URLs.
+3. **Entropía**: un texto largo y al azar que ninguna regla reconoce se **avisa** (🟡) pero no se frena.
+
+IT puede sumar reglas sin tocar el código con `reglasUrl`: un JSON como
+`[{ "kind": "proyecto secreto", "regex": "\\bProyecto Fénix\\b", "flags": "i", "level": "block" }]`.
+`level` puede ser `block` (🔴 frena) o `warn` (🟡 avisa).
