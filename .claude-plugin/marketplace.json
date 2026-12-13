@@ -1,0 +1,16 @@
+{
+  "name": "shipba",
+  "owner": { "name": "ShipBA" },
+  "plugins": [
+    {
+      "name": "proxy",
+      "source": "./proxy",
+      "description": "Frena datos confidenciales antes de que lleguen a Claude"
+    },
+    {
+      "name": "panel-it",
+      "source": "./panel-it",
+      "description": "Dashboard de IT Security dentro de Claude Code: bloqueos en vivo"
+    }
+  ]
+}
