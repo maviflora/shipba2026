@@ -26,6 +26,9 @@ Para que IT lo corra sin preguntas, las respuestas van por variables:
 
 `SHIPBA_PANEL=0` instala sólo el proxy, sin el panel de IT.
 
+Para activarlo en todas las compus de la empresa de una vez, sin que el empleado haga
+nada: [`it/`](it/README.md).
+
 A mano, desde Claude Code: `/plugin marketplace add maviflora/shipba2026` y
 `/plugin install proxy@shipba`.
 
