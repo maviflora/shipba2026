@@ -25,4 +25,9 @@ export type DataRule = {
   keywords?: string[]
   // Validador opcional, por nombre: ver VALIDATORS en detector.ts.
   check?: 'luhn' | 'cuit' | 'cbu' | 'secreto-con-nombre'
+  // Contexto: palabras que tienen que estar cerca (a `window` caracteres, 80 por defecto) para
+  // tener certeza. Sin ellas la regla baja a 🟡 (`withoutContext: 'warn'`) o no salta ('skip').
+  context?: string[]
+  window?: number
+  withoutContext?: 'warn' | 'skip'
 }

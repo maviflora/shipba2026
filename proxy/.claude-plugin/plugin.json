@@ -33,6 +33,12 @@
       "title": "Reglas de gitleaks",
       "description": "De dónde se bajan las reglas de claves al abrir Claude Code. Vacía: sólo la copia que trae el mod.",
       "default": "https://raw.githubusercontent.com/gitleaks/gitleaks/master/config/gitleaks.toml"
+    },
+    "glinerUrl": {
+      "type": "string",
+      "title": "GLiNER local",
+      "description": "Dirección del servidor GLiNER de esta compu (gliner/servidor.py), por ejemplo http://127.0.0.1:8765. Vacía: sólo reglas.",
+      "default": ""
     }
   }
 }

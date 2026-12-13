@@ -5,6 +5,8 @@ import type { Alarm, LogEntry } from '../types'
 import { detect, useExtraRules, useGitleaks, warnings } from './detector'
 import { GITLEAKS_URL, parseGitleaks } from './gitleaks'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
+import { meaningOf } from './gliner'
+import { lineageOf } from './linaje'
 import { notifySlack } from './slack'
 
 const MAX_ENTRIES = 200
@@ -78,6 +80,7 @@ export const register: Register = (on, options) => {
     slack: String(options.slackWebhookUrl ?? '').trim(),
   }
   const rulesUrl = String(options.reglasUrl ?? '').trim()
+  const glinerUrl = String(options.glinerUrl ?? '').trim().replace(/\/+$/, '')
   const gitleaksUrl = String(options.gitleaksUrl ?? GITLEAKS_URL).trim()
 
   on('session.start', async ($, e, next) => {
@@ -102,7 +105,8 @@ export const register: Register = (on, options) => {
 
   // Lo que la persona manda, adjuntos incluidos: se revisa antes de que salga de la computadora.
   on('prompt.submit', async ($, e, next) => {
-    const inText = detect(e.text)
+    // Reglas + GLiNER local (si está prendido), que entiende por significado.
+    const inText = [...new Set([...detect(e.text), ...(await meaningOf($, glinerUrl, e.text))])]
     const found = new Set(inText)
     const inFiles: string[] = []
     for (const file of e.attachments ?? []) {
@@ -110,7 +114,8 @@ export const register: Register = (on, options) => {
       let kinds = detect(name)
       try {
         if (file.id === undefined) throw new Error('adjunto no disponible')
-        kinds = [...kinds, ...detect(await textOfAttachment($, file.id))]
+        const text = await textOfAttachment($, file.id)
+        kinds = [...new Set([...kinds, ...detect(text), ...(await meaningOf($, glinerUrl, text))])]
       } catch {
         kinds = [...kinds, 'archivo que no se pudo revisar']
       }
@@ -141,7 +146,14 @@ export const register: Register = (on, options) => {
     } catch {
       kinds = [...kinds, 'archivo que no se pudo revisar']
     }
-    if (kinds.length === 0) return next(e)
+    // Linaje: de dónde vino el archivo y qué etiqueta de sensibilidad tiene.
+    const lineage = await lineageOf($, e.path)
+    kinds = [...new Set([...kinds, ...lineage.filter(l => l.level === 'block').map(l => l.kind)])]
+    const doubts = lineage.filter(l => l.level === 'warn').map(l => l.kind)
+    if (kinds.length === 0) {
+      if (doubts.length > 0) $.ui.toast(`⚠️ Ojo: ${doubts.join(', ')}. Fijate que no tenga datos de la empresa.`)
+      return next(e)
+    }
 
     const detail = `${kinds.join(', ')} en ${safeName(e.path.split('/').pop() ?? '')}`
     await block($, 'archivo', detail)
@@ -187,6 +199,10 @@ export const register: Register = (on, options) => {
         kinds = ['archivo que no se pudo revisar']
       }
       if (kinds.length > 0) return refuse(kinds)
+    }
+    if (path !== undefined && !isOwn) {
+      const lineage = (await lineageOf($, path)).filter(l => l.level === 'block').map(l => l.kind)
+      if (lineage.length > 0) return refuse(lineage)
     }
 
     const ran = await next(e)
