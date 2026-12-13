@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Alarm, LogEntry } from '../types'
 import { detect, useExtraRules, useGitleaks, warnings } from './detector'
 import { GITLEAKS_URL, parseGitleaks } from './gitleaks'
+import { drawNotice } from './notice'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
 import { meaningOf, startGliner } from './gliner'
 import { lineageOf } from './linaje'
@@ -15,7 +16,7 @@ const YELLOW = '#ffd60a'
 // Traen contenido público de la web, no datos de la empresa.
 const PUBLIC_TOOLS = ['WebFetch', 'WebSearch']
 const calls = atom({ plugin: 'proxy', key: 'calls' } as const, [], { shape: 'calls-1' })
-const alarm = atom({ plugin: 'proxy', key: 'alarm' } as const, null)
+const alarm = atom({ plugin: 'proxy', key: 'notice' } as const, null)
 
 async function agentOf($: EngineInterface, agentId?: string) {
   if (agentId === undefined) return 'principal'
@@ -27,23 +28,23 @@ async function agentOf($: EngineInterface, agentId?: string) {
 const safeName = (name: string) =>
   detect(name).some(kind => !kind.includes('CONFIDENCIAL')) ? 'un archivo' : name
 
-// Cartel rojo que parpadea, sirena y notificación. Corre aparte y nunca demora ni rompe el bloqueo.
+// Aviso que parpadea y sirena. Corre aparte y nunca demora ni rompe el bloqueo.
 let lastSiren = 0
 function raiseAlarm($: EngineInterface, title: string, detail: string) {
-  $.ui.toast(`🚨 ${title}: ${detail}`)
   if (Date.now() - lastSiren > 3000) {
     lastSiren = Date.now()
     void $.audio.play({ asset: 'sounds/sirena.wav' }).catch(() => undefined)
   }
-  void blink($, { title, detail, isLit: true }).catch(() => undefined)
+  void blink($, { title, detail, phase: 'rojo' }).catch(() => undefined)
 }
 
 async function blink($: EngineInterface, shown: Alarm) {
   await update($, alarm, () => shown)
-  for (let i = 0; i < 6; i++) {
-    await $.clock.sleep(350)
+  // Rojo un momento, dos parpadeos, y queda en amarillo.
+  for (const [wait, phase] of [[1200, 'amarillo'], [500, 'rojo'], [500, 'amarillo']] as const) {
+    await $.clock.sleep(wait)
     // Si ya la cerraron, no vuelve a aparecer.
-    await update($, alarm, now => now && { ...now, isLit: i % 2 === 1 })
+    await update($, alarm, now => now && { ...now, phase })
   }
 }
 
@@ -70,7 +71,7 @@ async function block($: EngineInterface, tool: string, detail: string) {
     id: `${tool}-${time}`, time, agent: 'persona', tool, status: 'bloqueado', detail,
   }
   await update($, calls, list => [...list, entry].slice(-MAX_ENTRIES))
-  raiseAlarm($, tool === 'mensaje' ? 'MENSAJE BLOQUEADO' : 'ARCHIVO BLOQUEADO', detail)
+  raiseAlarm($, tool === 'mensaje' ? 'Mensaje bloqueado' : 'Archivo bloqueado', detail)
 }
 
 export const register: Register = (on, options) => {
@@ -183,7 +184,7 @@ export const register: Register = (on, options) => {
     const refuse = async (kinds: string[]) => {
       const detail = [...new Set(kinds)].join(', ')
       await settle('bloqueado', detail)
-      raiseAlarm($, 'CONTENIDO BLOQUEADO', detail)
+      raiseAlarm($, 'Contenido bloqueado', detail)
       report($, it, 'herramienta', kinds)
       return {
         deny: `El control de datos confidenciales retuvo este contenido (${detail}). No intentes obtenerlo por otro camino: avisale a la persona.`,
@@ -227,20 +228,31 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const now = await read($, alarm)
     if (now === null) return next(e)
+    const close = () => update($, alarm, () => null)
+    if (e.surface !== 'terminal') {
+      const { Box, Svg, Button } = $.ui.resolve(e)
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Svg source={drawNotice(now)} alt={`${now.title}: ${now.detail}. Claude no lo vio.`} />
+          <Button key="cerrar-alarma" label="Entendido" onPress={close} />
+        </Box>
+      )
+    }
     const { Box, Text, Button } = $.ui.resolve(e)
-    // Parpadea entre rojo y amarillo, y queda en rojo.
-    const back = now.isLit ? RED : YELLOW
-    const ink = now.isLit ? '#ffffff' : '#000000'
+    // La terminal no dibuja SVG: lo mismo con colores de fondo.
+    const isRed = now.phase !== 'amarillo'
+    const back = isRed ? RED : YELLOW
+    const ink = isRed ? '#ffffff' : '#000000'
 
     return (
       <Box flexDirection="column" alignItems="center" width="100%" backgroundColor={back} paddingX={2} paddingY={1} gap={1}>
-        <Box backgroundColor={now.isLit ? YELLOW : '#000000'} paddingX={2}>
-          <Text bold color={now.isLit ? '#000000' : YELLOW}>⚠️ WARNING ⚠️</Text>
+        <Box backgroundColor={isRed ? YELLOW : '#000000'} paddingX={2}>
+          <Text bold color={isRed ? '#000000' : YELLOW}>⚠️ WARNING ⚠️</Text>
         </Box>
         <Text bold size="title" color={ink}>{`🚨 ${now.title} 🚨`}</Text>
         <Text bold color={ink}>{now.detail}</Text>
         <Text color={ink}>El contenido no llegó a Claude.</Text>
-        <Button key="cerrar-alarma" label="Entendido" onPress={() => update($, alarm, () => null)} />
+        <Button key="cerrar-alarma" label="Entendido" onPress={close} />
       </Box>
     )
   })
