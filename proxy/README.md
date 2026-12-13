@@ -17,3 +17,14 @@ herramientas de macOS, así que por ahora sólo funciona en Mac.
 
 Cada bloqueo muestra un cartel rojo que parpadea sobre el cuadro de mensaje, una
 notificación y una sirena (`sounds/sirena.wav`).
+
+## Aviso a Slack
+
+Cada bloqueo también se publica en un canal de Slack (sólo el tipo de dato, nunca el dato).
+
+1. En Slack: https://api.slack.com/apps → Create New App → From scratch → Incoming Webhooks → activar → Add New Webhook to Workspace → elegir el canal.
+2. Copiar la URL (`https://hooks.slack.com/services/...`) y hacer una de estas dos:
+   - `export SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...` antes de abrir Claude Code, o
+   - guardarla en `proxy/.slack-webhook` (no se sube a git).
+
+Sin URL, el mod funciona igual y no avisa. Usa `curl`, que ya viene en macOS.

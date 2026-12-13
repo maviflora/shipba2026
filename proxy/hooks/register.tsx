@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Alarm, LogEntry } from '../types'
 import { detect } from './detector'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
+import { notifySlack } from './slack'
 
 const MAX_ENTRIES = 200
 // Traen contenido público de la web, no datos de la empresa.
@@ -23,8 +24,10 @@ const safeName = (name: string) =>
 
 // Cartel rojo que parpadea, sirena y notificación. Corre aparte y nunca demora ni rompe el bloqueo.
 let lastSiren = 0
-function raiseAlarm($: EngineInterface, title: string, detail: string) {
+function raiseAlarm($: EngineInterface, title: string, detail: string, agent = 'persona') {
   $.ui.toast(`🚨 ${title}: ${detail}`)
+  // Aviso a IT por Slack. Corre aparte: si Slack no responde, el bloqueo sigue igual.
+  void notifySlack($, { title, detail, agent }).catch(() => undefined)
   if (Date.now() - lastSiren > 3000) {
     lastSiren = Date.now()
     void $.audio.play({ asset: 'sounds/sirena.wav' }).catch(() => undefined)
@@ -120,7 +123,7 @@ export const register: Register = on => {
     const refuse = async (kinds: string[]) => {
       const detail = [...new Set(kinds)].join(', ')
       await settle('bloqueado', detail)
-      raiseAlarm($, 'CONTENIDO BLOQUEADO', detail)
+      raiseAlarm($, 'CONTENIDO BLOQUEADO', detail, `agente ${entry.agent} → ${e.tool}`)
       return {
         deny: `El control de datos confidenciales retuvo este contenido (${detail}). No intentes obtenerlo por otro camino: avisale a la persona.`,
       }

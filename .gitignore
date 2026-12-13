@@ -1,3 +1,4 @@
 .DS_Store
 .env
 .claude-plugin/types/
+proxy/.slack-webhook
