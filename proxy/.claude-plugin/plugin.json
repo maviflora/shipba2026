@@ -39,6 +39,12 @@
       "title": "GLiNER local",
       "description": "Dirección del servidor GLiNER de esta compu (gliner/servidor.py), por ejemplo http://127.0.0.1:8765. Vacía: sólo reglas.",
       "default": ""
+    },
+    "rutasPermitidas": {
+      "type": "string",
+      "title": "Rutas permitidas",
+      "description": "Partes de rutas, separadas por coma, cuyos archivos no se revisan (por ejemplo /plugins/cache/shipba/relay/). Vacía: se revisa todo.",
+      "default": ""
     }
   }
 }

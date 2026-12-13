@@ -57,3 +57,10 @@ test('el contexto decide: el mismo número cuenta sólo si hay palabras que lo c
   expect(detect('código 2850590940090418135201')).toEqual([])
   expect(warnings('código 2850590940090418135201')).toContain('CBU')
 })
+
+test('el código que nombra un token no es un token', () => {
+  expect(detect("const TOKEN_FILE = process.env.RELAY_TOKEN_FILE || join(homedir(), '.relay', 'token')")).toEqual([])
+  expect(detect("token = readFileSync(TOKEN_FILE, 'utf8').trim()")).toEqual([])
+  expect(detect('token = match[1]')).toEqual([])
+  expect(detect('DB_PASSWORD=unicornio')).toContain('contraseña o secreto')
+})

@@ -72,3 +72,10 @@ va a la nube. Detecta sueldos, datos de salud, cuentas, documentos y claves por 
 Python propio y el modelo ya bajado, ~1 GB) y completan `glinerUrl`. Al abrir Claude Code el mod lo
 prende solo en segundo plano. Si no hay Python, no se pudo instalar o todavía está cargando, el mod
 sigue con las reglas. `SHIPBA_GLINER=0` lo saltea.
+
+### Excepciones
+
+`rutasPermitidas`: partes de rutas separadas por coma cuyos archivos no se revisan cuando un agente
+los lee, por ejemplo `/plugins/cache/shipba/relay/`. El código del propio mod siempre se puede leer.
+El detector además ignora código que **nombra** un secreto sin contenerlo
+(`token = process.env.TOKEN`, `token = readFileSync(ARCHIVO)`).
