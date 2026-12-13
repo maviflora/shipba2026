@@ -1,45 +1,45 @@
 import type { EngineInterface } from 'claude-code'
 
-// Manda a un canal de Slack un aviso de cada bloqueo, con un Incoming Webhook.
-// El aviso dice qué tipo de dato se frenó, nunca el dato.
-//
-// La URL del webhook se toma de la variable SLACK_WEBHOOK_URL o, si no está,
-// del archivo `.slack-webhook` en la carpeta del mod (está en .gitignore).
-// Sin URL no se manda nada.
+// Publica cada bloqueo en un canal de Slack con un Incoming Webhook (`slackWebhookUrl`).
+// Igual que el aviso al dashboard: quién, por dónde y qué tipo de dato. Nunca el contenido ni el nombre del archivo.
 
-export type SlackAlert = { title: string; detail: string; agent: string }
+export type SlackAlert = { person: string; source: string; kinds: string[] }
 
-// La URL y el usuario los pone el shell: el texto viaja por stdin, así nada se interpreta como comando.
-const SEND = `
-url="\${SLACK_WEBHOOK_URL:-$(cat "$1/.slack-webhook" 2>/dev/null)}"
-[ -n "$url" ] || exit 0
-who="$(id -un 2>/dev/null | tr -cd 'A-Za-z0-9._-')@$(hostname -s 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
-sed "s/__QUIEN__/$who/" | curl -sS -m 8 -X POST -H 'Content-Type: application/json' --data-binary @- "$url"
-`
+const SOURCES: Record<string, string> = {
+  mensaje: 'un mensaje',
+  adjunto: 'un archivo adjunto',
+  archivo: 'un archivo nombrado con @',
+  herramienta: 'lo que trajo una herramienta de un agente',
+}
 
-export function slackPayload({ title, detail, agent }: SlackAlert, time = new Date()) {
+export function slackPayload({ person, source, kinds }: SlackAlert, time = new Date()) {
+  const who = person === '' ? 'Un empleado' : person
+  const where = SOURCES[source] ?? source
   const when = time.toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour12: false })
-  const text = `🚨 ${title}: ${detail}`
-  return JSON.stringify({
-    text,
+  const what = kinds.join(', ')
+  return {
+    text: `🚨 ${who} casi filtra ${what} a Claude, en ${where}. Se frenó a tiempo.`,
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: `🚨 ${title}`, emoji: true } },
+      { type: 'header', text: { type: 'plain_text', text: '🚨 Intento de filtración frenado', emoji: true } },
       {
         type: 'section',
         fields: [
-          { type: 'mrkdwn', text: `*Qué se frenó*\n${detail}` },
-          { type: 'mrkdwn', text: `*Quién*\n__QUIEN__ (${agent})` },
+          { type: 'mrkdwn', text: `*Quién*\n${who}` },
+          { type: 'mrkdwn', text: `*Qué tipo de dato*\n${what}` },
+          { type: 'mrkdwn', text: `*Por dónde*\n${where}` },
           { type: 'mrkdwn', text: `*Cuándo*\n${when}` },
-          { type: 'mrkdwn', text: '*Resultado*\nNo llegó a Claude ✅' },
         ],
       },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: '✅ No llegó a Claude' }] },
     ],
-  })
+  }
 }
 
-export async function notifySlack($: EngineInterface, alert: SlackAlert) {
-  await $.process.run(['sh', '-c', SEND, 'slack', $.plugin.root], {
-    stdin: slackPayload(alert),
-    timeoutMs: 10000,
+export async function notifySlack($: EngineInterface, webhook: string, alert: SlackAlert) {
+  await $.http.fetch(webhook, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(slackPayload(alert)),
+    timeoutMs: 4000,
   })
 }
