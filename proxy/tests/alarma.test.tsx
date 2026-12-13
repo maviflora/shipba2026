@@ -25,6 +25,7 @@ for (const broken of [false, true])
     for (const surface of ['desktop', 'terminal'] as const) {
       const ui = await $.ui.mount({ ...(BAND as object), surface } as never)
       expect(await ui.find({ type: 'Text', text: /MENSAJE BLOQUEADO/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /WARNING/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /Verano/ })).toBeUndefined()
       await ui.unmount()
     }

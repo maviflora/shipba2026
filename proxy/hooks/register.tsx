@@ -6,6 +6,8 @@ import { detect } from './detector'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
 
 const MAX_ENTRIES = 200
+const RED = '#c1121f'
+const YELLOW = '#ffd60a'
 // Traen contenido público de la web, no datos de la empresa.
 const PUBLIC_TOOLS = ['WebFetch', 'WebSearch']
 const calls = atom({ plugin: 'proxy', key: 'calls' } as const, [], { shape: 'calls-1' })
@@ -187,13 +189,18 @@ export const register: Register = (on, options) => {
     const now = await read($, alarm)
     if (now === null) return next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
-    const red = now.isLit ? '#d90429' : '#5c0011'
+    // Parpadea entre rojo y amarillo, y queda en rojo.
+    const back = now.isLit ? RED : YELLOW
+    const ink = now.isLit ? '#ffffff' : '#000000'
 
     return (
-      <Box flexDirection="column" alignItems="center" width="100%" backgroundColor={red} paddingX={2} paddingY={1} gap={1}>
-        <Text bold size="title" color="#ffffff">{`🚨 ${now.title} 🚨`}</Text>
-        <Text bold color="#ffffff">{now.detail}</Text>
-        <Text color="#ffffff">El contenido no llegó a Claude.</Text>
+      <Box flexDirection="column" alignItems="center" width="100%" backgroundColor={back} paddingX={2} paddingY={1} gap={1}>
+        <Box backgroundColor={now.isLit ? YELLOW : '#000000'} paddingX={2}>
+          <Text bold color={now.isLit ? '#000000' : YELLOW}>⚠️ WARNING ⚠️</Text>
+        </Box>
+        <Text bold size="title" color={ink}>{`🚨 ${now.title} 🚨`}</Text>
+        <Text bold color={ink}>{now.detail}</Text>
+        <Text color={ink}>El contenido no llegó a Claude.</Text>
         <Button key="cerrar-alarma" label="Entendido" onPress={() => update($, alarm, () => null)} />
       </Box>
     )
