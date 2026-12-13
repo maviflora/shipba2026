@@ -17,3 +17,6 @@ herramientas de macOS, así que por ahora sólo funciona en Mac.
 
 Cada bloqueo muestra un cartel rojo que parpadea sobre el cuadro de mensaje, una
 notificación y una sirena (`sounds/sirena.wav`).
+
+Cada bloqueo se avisa al dashboard de IT (`dashboardUrl`): quién (`persona`), por
+dónde y qué tipo de dato. Nunca el contenido ni el nombre del archivo.

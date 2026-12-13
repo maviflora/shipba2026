@@ -1,0 +1,14 @@
+{
+  "name": "panel-it",
+  "version": "0.1.0",
+  "description": "Dashboard de IT Security dentro de Claude Code: bloqueos en vivo",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "dashboardUrl": {
+      "type": "string",
+      "title": "Servidor de bloqueos",
+      "description": "Dirección de la que se leen los bloqueos",
+      "default": "http://127.0.0.1:3000"
+    }
+  }
+}

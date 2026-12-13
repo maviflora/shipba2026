@@ -41,6 +41,22 @@ async function blink($: EngineInterface, shown: Alarm) {
   }
 }
 
+type Report = { url: string; person: string }
+
+// Avisa a IT quién y qué tipo de dato. Ni el contenido ni el nombre del archivo salen de acá.
+// Corre aparte: si el dashboard no responde, el bloqueo sigue igual.
+function report($: EngineInterface, to: Report, source: string, kinds: string[]) {
+  if (to.url === '') return
+  void $.http
+    .fetch(`${to.url}/api/events`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ person: to.person, source, kinds: [...new Set(kinds)] }),
+      timeoutMs: 4000,
+    })
+    .catch(() => undefined)
+}
+
 async function block($: EngineInterface, tool: string, detail: string) {
   const time = Date.now()
   const entry: LogEntry = {
@@ -50,7 +66,12 @@ async function block($: EngineInterface, tool: string, detail: string) {
   raiseAlarm($, tool === 'mensaje' ? 'MENSAJE BLOQUEADO' : 'ARCHIVO BLOQUEADO', detail)
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const it: Report = {
+    url: String(options.dashboardUrl ?? '').replace(/\/+$/, ''),
+    person: String(options.persona ?? ''),
+  }
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'proxy',
@@ -61,7 +82,9 @@ export const register: Register = on => {
 
   // Lo que la persona manda, adjuntos incluidos: se revisa antes de que salga de la computadora.
   on('prompt.submit', async ($, e, next) => {
-    const found = new Set(detect(e.text))
+    const inText = detect(e.text)
+    const found = new Set(inText)
+    const inFiles: string[] = []
     for (const file of e.attachments ?? []) {
       const name = file.filename ?? 'archivo adjunto'
       let kinds = detect(name)
@@ -71,6 +94,7 @@ export const register: Register = on => {
       } catch {
         kinds = [...kinds, 'archivo que no se pudo revisar']
       }
+      inFiles.push(...kinds)
       for (const kind of kinds) found.add(`${kind} en ${safeName(name)}`)
     }
     if (found.size === 0) {
@@ -80,6 +104,7 @@ export const register: Register = on => {
 
     const detail = [...found].join(', ')
     await block($, 'mensaje', detail)
+    report($, it, inFiles.length > 0 ? 'adjunto' : 'mensaje', [...inText, ...inFiles])
     return { drop: `🚨 No se envió. Tu mensaje contiene: ${detail}. Sacá ese dato y volvé a intentar.` }
   }).catch(($, e, next) =>
     next.called ? next(e) : { drop: 'No se envió: falló el control de datos confidenciales.' },
@@ -97,6 +122,7 @@ export const register: Register = on => {
 
     const detail = `${kinds.join(', ')} en ${safeName(e.path.split('/').pop() ?? '')}`
     await block($, 'archivo', detail)
+    report($, it, 'archivo', kinds)
     return { deny: `No se adjuntó el archivo: ${detail}.` }
   }).catch(($, e, next) =>
     next.called ? next(e) : { deny: 'No se adjuntó: falló el control de datos confidenciales.' },
@@ -121,6 +147,7 @@ export const register: Register = on => {
       const detail = [...new Set(kinds)].join(', ')
       await settle('bloqueado', detail)
       raiseAlarm($, 'CONTENIDO BLOQUEADO', detail)
+      report($, it, 'herramienta', kinds)
       return {
         deny: `El control de datos confidenciales retuvo este contenido (${detail}). No intentes obtenerlo por otro camino: avisale a la persona.`,
       }
