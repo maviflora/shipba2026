@@ -3,9 +3,11 @@
 Corre en la misma compu, así que el texto nunca sale a la nube. El mod le pregunta por
 http://127.0.0.1:8765/detectar y, si no está prendido, sigue sólo con las reglas.
 
-Uso:
+Lo instala install.sh / install.ps1 en ~/.shipba/gliner y lo prende el mod al abrir Claude Code.
+A mano:
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
     .venv/bin/python servidor.py            # la primera vez baja el modelo (~1 GB)
+    .venv/bin/python servidor.py --bajar    # sólo baja el modelo y sale
 """
 import json
 import os
@@ -30,8 +32,13 @@ LABELS = {
     "home address": "domicilio",
 }
 
+import sys
+
 print(f"Cargando {MODEL}…", flush=True)
 model = GLiNER.from_pretrained(MODEL)
+if "--bajar" in sys.argv:
+    print("Modelo listo.", flush=True)
+    sys.exit(0)
 
 
 def detect(text: str):
@@ -46,6 +53,15 @@ def detect(text: str):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        # El mod pregunta si ya está prendido antes de arrancarlo.
+        if self.path != "/salud":
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"ok")
+
     def do_POST(self):
         if self.path != "/detectar":
             self.send_error(404)

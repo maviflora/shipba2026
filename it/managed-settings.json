@@ -1,19 +1,26 @@
 {
   "extraKnownMarketplaces": {
     "shipba": {
-      "source": { "source": "github", "repo": "maviflora/shipba2026" },
+      "source": {
+        "source": "github",
+        "repo": "maviflora/shipba2026"
+      },
       "autoUpdate": true
     }
   },
   "enabledPlugins": {
     "proxy@shipba": true
   },
-  "prependPlugins": ["proxy@shipba", "sec-default@builtin"],
+  "prependPlugins": [
+    "proxy@shipba",
+    "sec-default@builtin"
+  ],
   "pluginConfigs": {
     "proxy@shipba": {
       "options": {
         "dashboardUrl": "https://DASHBOARD-DE-IT",
-        "slackWebhookUrl": "https://hooks.slack.com/services/COMPLETAR"
+        "slackWebhookUrl": "https://hooks.slack.com/services/COMPLETAR",
+        "glinerUrl": "http://127.0.0.1:8765"
       }
     }
   }

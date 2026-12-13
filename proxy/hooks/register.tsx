@@ -5,7 +5,7 @@ import type { Alarm, LogEntry } from '../types'
 import { detect, useExtraRules, useGitleaks, warnings } from './detector'
 import { GITLEAKS_URL, parseGitleaks } from './gitleaks'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
-import { meaningOf } from './gliner'
+import { meaningOf, startGliner } from './gliner'
 import { lineageOf } from './linaje'
 import { notifySlack } from './slack'
 
@@ -88,6 +88,8 @@ export const register: Register = (on, options) => {
       name: 'proxy',
       description: 'Muestra las últimas llamadas que pasaron por el proxy',
     })
+    // La IA local (GLiNER) se prende sola si está instalada; no se espera a que cargue.
+    void startGliner($, glinerUrl).catch(() => undefined)
     // Las reglas de gitleaks al día, directo de su repositorio. Sin internet: la copia del mod.
     if (gitleaksUrl !== '')
       try {

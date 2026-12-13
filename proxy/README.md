@@ -68,8 +68,7 @@ de Salesforce o etiquetado "Highly Confidential" se frena aunque su texto parezc
 `gliner/servidor.py` corre el modelo GLiNER (`urchade/gliner_multi_pii-v1`) **en la compu**: nada
 va a la nube. Detecta sueldos, datos de salud, cuentas, documentos y claves por lo que significan.
 
-    cd proxy/gliner && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-    .venv/bin/python servidor.py
-
-Después, en la opción del mod `glinerUrl`, poner `http://127.0.0.1:8765`. Si el servidor no está
-prendido, el mod sigue sólo con las reglas.
+**Viene con el producto:** `install.sh` / `install.ps1` lo instalan en `~/.shipba/gliner` (entorno de
+Python propio y el modelo ya bajado, ~1 GB) y completan `glinerUrl`. Al abrir Claude Code el mod lo
+prende solo en segundo plano. Si no hay Python, no se pudo instalar o todavía está cargando, el mod
+sigue con las reglas. `SHIPBA_GLINER=0` lo saltea.
