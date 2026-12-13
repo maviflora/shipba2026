@@ -6,7 +6,25 @@ export const LOCALES: DataRule[] = [
   { kind: 'documento marcado CONFIDENCIAL', regex: String.raw`(?<![A-ZÁÉÍÓÚÑ])CONFIDENCIAL(?:ES)?(?![A-ZÁÉÍÓÚÑ])` },
   { kind: 'CUIT/CUIL', regex: String.raw`(?<!\d)(?:20|2[3-7]|3[034])[- ]?\d{8}[- ]?\d(?!\d)`, check: 'cuit' },
   { kind: 'tarjeta', regex: String.raw`(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)`, check: 'luhn' },
-  { kind: 'CBU', regex: String.raw`(?<!\d)\d{22}(?!\d)`, check: 'cbu' },
+  // Con contexto: el número solo no alcanza, tienen que aparecer palabras que lo confirmen cerca.
+  { kind: 'CBU', regex: String.raw`(?<!\d)\d{22}(?!\d)`, check: 'cbu', context: ['cbu', 'cvu', 'transfer', 'cuenta', 'alias'], withoutContext: 'warn' },
+  { kind: 'DNI', regex: String.raw`(?<![\d.])\d{1,2}\.?\d{3}\.?\d{3}(?![\d.])`, context: ['dni', 'documento', 'd.n.i'], window: 30, withoutContext: 'skip' },
+  {
+    kind: 'dato de RR.HH. (sueldo)',
+    regex: String.raw`(?:[$€]|usd|ars|u\$s)?\s?\d[\d.,]*\s?(?:k|m|mil|millones|lucas|usd|ars|pesos|d[oó]lares)?\b`,
+    flags: 'i',
+    context: ['sueldo', 'salario', 'remuneración', 'remuneracion', 'cobra', 'bono', 'aumento', 'liquidación'],
+    window: 40,
+    withoutContext: 'skip',
+  },
+  {
+    kind: 'dato de salud',
+    regex: String.raw`\b(?:diagn[oó]stico|licencia m[eé]dica|certificado m[eé]dico|tratamiento|embarazo|psiqui[aá]tric\w*|oncol[oó]gic\w*)\b`,
+    flags: 'i',
+    context: ['empleado', 'empleada', 'legajo', 'colaborador', 'de juan', 'de laura', 'rrhh', 'rr.hh'],
+    window: 120,
+    withoutContext: 'skip',
+  },
   // Formatos de claves más permisivos que gitleaks (que pide el largo exacto): mejor frenar de más.
   ...[
     String.raw`\b[srp]k_(?:live|test)_[A-Za-z0-9]{16,}`, // Stripe

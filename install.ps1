@@ -4,6 +4,7 @@
 #
 # Las mismas variables que install.sh evitan las preguntas: SHIPBA_PERSONA,
 # SHIPBA_DASHBOARD_URL, SHIPBA_SLACK_WEBHOOK_URL, SHIPBA_PANEL=0, SHIPBA_MARKETPLACE.
+# También instala la IA local (GLiNER) en %USERPROFILE%\.shipba\gliner; SHIPBA_GLINER=0 la saltea.
 $ErrorActionPreference = 'Stop'
 
 $source = if ($env:SHIPBA_MARKETPLACE) { $env:SHIPBA_MARKETPLACE } else { 'maviflora/shipba2026' }
@@ -29,7 +30,7 @@ $persona = Ask $env:SHIPBA_PERSONA 'Tu nombre y área (lo ve IT), por ejemplo La
 $dashboard = Ask $env:SHIPBA_DASHBOARD_URL 'Dirección del dashboard de IT' 'http://127.0.0.1:3000'
 $slack = Ask $env:SHIPBA_SLACK_WEBHOOK_URL 'Webhook de Slack para avisar a IT (Enter para saltear)' ''
 
-Write-Host "1/3 Agregando el catálogo de mods ($source)..."
+Write-Host "1/4 Agregando el catálogo de mods ($source)..."
 $known = (claude plugin marketplace list 2>$null) -join "`n"
 if ($known -match $market) { claude plugin marketplace update $market *> $null }
 else {
@@ -40,7 +41,7 @@ else {
 $plugins = @('proxy')
 if ($env:SHIPBA_PANEL -ne '0') { $plugins += 'panel-it' }
 
-Write-Host "2/3 Instalando: $($plugins -join ' ')..."
+Write-Host "2/4 Instalando: $($plugins -join ' ')..."
 foreach ($p in $plugins) {
   claude plugin install "$p@$market" *> $null
   if ($LASTEXITCODE -ne 0) { throw "No pude instalar $p." }
@@ -60,8 +61,33 @@ function Configure($plugin, [hashtable]$values) {
   if ($LASTEXITCODE -ne 0) { throw "No pude guardar la configuración de $plugin." }
 }
 
-Write-Host '3/3 Guardando la configuración...'
-Configure 'proxy' @{ persona = $persona; dashboardUrl = $dashboard; slackWebhookUrl = $slack }
+Write-Host '3/4 Preparando la configuración...'
+# IA local: GLiNER en un entorno de Python propio, con el modelo ya bajado. Nada va a la nube.
+$glinerUrl = ''
+$glinerDir = Join-Path $env:USERPROFILE '.shipba\gliner'
+$repo = if ($env:SHIPBA_REPO) { $env:SHIPBA_REPO } else { 'maviflora/shipba2026' }
+$branch = if ($env:SHIPBA_BRANCH) { $env:SHIPBA_BRANCH } else { 'main' }
+$raw = "https://raw.githubusercontent.com/$repo/$branch/proxy/gliner"
+$python = @('py', 'python', 'python3') | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+if ($env:SHIPBA_GLINER -eq '0') { Write-Host '4/4 IA local: salteada (SHIPBA_GLINER=0).' }
+elseif (-not $python) { Write-Host '4/4 IA local: no encontré Python, la salteo. El proxy funciona igual con las reglas.' }
+else {
+  Write-Host '4/4 Instalando la IA local (GLiNER). La primera vez baja ~1 GB, puede tardar unos minutos...'
+  try {
+    New-Item -ItemType Directory -Force -Path $glinerDir | Out-Null
+    Invoke-WebRequest "$raw/servidor.py" -OutFile (Join-Path $glinerDir 'servidor.py') -UseBasicParsing
+    Invoke-WebRequest "$raw/requirements.txt" -OutFile (Join-Path $glinerDir 'requirements.txt') -UseBasicParsing
+    $venvPy = Join-Path $glinerDir '.venv\Scripts\python.exe'
+    if (-not (Test-Path $venvPy)) { & $python -m venv (Join-Path $glinerDir '.venv'); if ($LASTEXITCODE -ne 0) { throw 'venv' } }
+    & $venvPy -m pip install -q --upgrade pip
+    & $venvPy -m pip install -q -r (Join-Path $glinerDir 'requirements.txt'); if ($LASTEXITCODE -ne 0) { throw 'pip' }
+    & $venvPy (Join-Path $glinerDir 'servidor.py') --bajar *> $null; if ($LASTEXITCODE -ne 0) { throw 'modelo' }
+    $glinerUrl = 'http://127.0.0.1:8765'
+    Write-Host '  IA local lista. El mod la prende solo al abrir Claude Code.'
+  } catch { Write-Host '  No pude instalar la IA local. El proxy funciona igual con las reglas.' }
+}
+
+Configure 'proxy' @{ persona = $persona; dashboardUrl = $dashboard; slackWebhookUrl = $slack; glinerUrl = $glinerUrl }
 if ($plugins -contains 'panel-it') { Configure 'panel-it' @{ dashboardUrl = $dashboard } }
 
 Write-Host ''

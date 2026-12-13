@@ -9,6 +9,8 @@
 #   curl -fsSL .../install.sh | SHIPBA_PERSONA="Laura (Marketing)" \
 #     SHIPBA_DASHBOARD_URL=https://... SHIPBA_SLACK_WEBHOOK_URL=https://hooks.slack.com/... sh
 #
+# También instala la IA local (GLiNER) en ~/.shipba/gliner: corre en la compu, nada va a la nube.
+# SHIPBA_GLINER=0 la saltea (el mod sigue con las reglas).
 # SHIPBA_PANEL=0 no instala el panel de IT. SHIPBA_MARKETPLACE cambia de dónde se baja
 # (por defecto este repo de GitHub; sirve una ruta local para probar).
 set -eu
@@ -48,7 +50,7 @@ ask SHIPBA_DASHBOARD_URL "Dirección del dashboard de IT" "http://127.0.0.1:3000
 ask SHIPBA_SLACK_WEBHOOK_URL "Webhook de Slack para avisar a IT (Enter para saltear)" ""
 
 say ""
-say "1/3 Agregando el catálogo de mods ($MARKETPLACE_SOURCE)..."
+say "1/4 Agregando el catálogo de mods ($MARKETPLACE_SOURCE)..."
 if claude plugin marketplace list 2>/dev/null | grep -q "$MARKETPLACE"; then
   claude plugin marketplace update "$MARKETPLACE" >/dev/null 2>&1 || true
 else
@@ -58,12 +60,12 @@ fi
 plugins="proxy"
 [ "${SHIPBA_PANEL:-1}" = "0" ] || plugins="proxy panel-it"
 
-say "2/3 Instalando: $plugins..."
+say "2/4 Instalando: $plugins..."
 for p in $plugins; do
   claude plugin install "$p@$MARKETPLACE" >/dev/null || fail "no pude instalar $p."
 done
 
-say "3/3 Guardando la configuración..."
+say "3/4 Preparando la configuración..."
 # Sólo se mandan las opciones que el mod declara: una opción desconocida hace fallar todo.
 configure() { # configure PLUGIN clave valor [clave valor ...]
   plugin="$1"; shift
@@ -84,10 +86,35 @@ configure() { # configure PLUGIN clave valor [clave valor ...]
     || fail "no pude guardar la configuración de $plugin."
 }
 
+# IA local: GLiNER en un entorno de Python propio, con el modelo ya bajado.
+GLINER_URL=""
+GLINER_DIR="$HOME/.shipba/gliner"
+RAW="https://raw.githubusercontent.com/${SHIPBA_REPO:-maviflora/shipba2026}/${SHIPBA_BRANCH:-main}/proxy/gliner"
+if [ "${SHIPBA_GLINER:-1}" = "0" ]; then
+  say "4/4 IA local: salteada (SHIPBA_GLINER=0)."
+elif ! command -v python3 >/dev/null 2>&1; then
+  say "4/4 IA local: no encontré python3, la salteo. El proxy funciona igual con las reglas."
+else
+  say "4/4 Instalando la IA local (GLiNER). La primera vez baja ~1 GB, puede tardar unos minutos..."
+  mkdir -p "$GLINER_DIR"
+  if curl -fsSL "$RAW/servidor.py" -o "$GLINER_DIR/servidor.py" \
+    && curl -fsSL "$RAW/requirements.txt" -o "$GLINER_DIR/requirements.txt" \
+    && { [ -x "$GLINER_DIR/.venv/bin/python" ] || python3 -m venv "$GLINER_DIR/.venv"; } \
+    && "$GLINER_DIR/.venv/bin/python" -m pip install -q --upgrade pip \
+    && "$GLINER_DIR/.venv/bin/python" -m pip install -q -r "$GLINER_DIR/requirements.txt" \
+    && "$GLINER_DIR/.venv/bin/python" "$GLINER_DIR/servidor.py" --bajar >/dev/null; then
+    GLINER_URL="http://127.0.0.1:8765"
+    say "  IA local lista. El mod la prende solo al abrir Claude Code."
+  else
+    say "  No pude instalar la IA local. El proxy funciona igual con las reglas."
+  fi
+fi
+
 configure proxy \
   persona "$SHIPBA_PERSONA" \
   dashboardUrl "$SHIPBA_DASHBOARD_URL" \
-  slackWebhookUrl "$SHIPBA_SLACK_WEBHOOK_URL"
+  slackWebhookUrl "$SHIPBA_SLACK_WEBHOOK_URL" \
+  glinerUrl "$GLINER_URL"
 case " $plugins " in *" panel-it "*) configure panel-it dashboardUrl "$SHIPBA_DASHBOARD_URL" ;; esac
 
 say ""

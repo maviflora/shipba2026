@@ -70,7 +70,8 @@ const VALIDATORS: Record<NonNullable<DataRule['check']>, (match: string, groups:
   'secreto-con-nombre': isNamedSecret,
 }
 
-type Compiled = { id: string; kind: string; level: Level; re: RegExp; keywords?: string[]; accept: (m: RegExpMatchArray) => boolean }
+// Para una coincidencia: 'block' o 'warn' si cuenta, null si no.
+type Compiled = { id: string; kind: string; level: Level; re: RegExp; keywords?: string[]; judge: (m: RegExpMatchArray, text: string) => Level | null }
 
 const compileSecret = (rule: SecretRule): Compiled => ({
   id: rule.id,
@@ -78,22 +79,35 @@ const compileSecret = (rule: SecretRule): Compiled => ({
   level: 'block',
   re: new RegExp(rule.regex, 'g'),
   keywords: rule.keywords,
-  accept: m => {
-    if (rule.entropy === undefined) return true
+  judge: m => {
+    if (rule.entropy === undefined) return 'block'
     const secret = (rule.secretGroup ? m[rule.secretGroup] : m.slice(1).find(Boolean)) ?? m[0]
-    return entropy(secret) >= rule.entropy
+    return entropy(secret) >= rule.entropy ? 'block' : null
   },
 })
 
+// ¿Aparece alguna palabra de contexto cerca de la coincidencia?
+function hasContext(text: string, m: RegExpMatchArray, words: string[], window: number) {
+  const at = m.index ?? 0
+  const near = text.slice(Math.max(0, at - window), at + m[0].length + window).toLowerCase()
+  return words.some(w => near.includes(w))
+}
+
 const compileData = (rule: DataRule, i: number): Compiled => {
   const validate = rule.check === undefined ? undefined : VALIDATORS[rule.check]
+  const level = rule.level ?? 'block'
+  const context = rule.context?.map(w => w.toLowerCase())
   return {
     id: `propia-${i}`,
     kind: rule.kind,
-    level: rule.level ?? 'block',
+    level,
     re: new RegExp(rule.regex, rule.flags?.includes('g') ? rule.flags : `${rule.flags ?? ''}g`),
     keywords: rule.keywords?.map(k => k.toLowerCase()),
-    accept: m => validate === undefined || validate(m[0], m.slice(1)),
+    judge: (m, text) => {
+      if (validate !== undefined && !validate(m[0], m.slice(1))) return null
+      if (context === undefined || hasContext(text, m, context, rule.window ?? 80)) return level
+      return rule.withoutContext === 'warn' ? 'warn' : null
+    },
   }
 }
 
@@ -146,11 +160,12 @@ export function scan(text: string): Finding[] {
   for (const rule of [...gitleaks, ...LOCAL, ...extra]) {
     if (rule.keywords?.length && !rule.keywords.some(k => lower.includes(k))) continue
     if (found.get(rule.kind)?.level === 'block') continue
-    for (const m of text.matchAll(rule.re))
-      if (rule.accept(m)) {
-        found.set(rule.kind, { kind: rule.kind, level: rule.level, rule: rule.id })
-        break
-      }
+    for (const m of text.matchAll(rule.re)) {
+      const level = rule.judge(m, text)
+      if (level === null) continue
+      found.set(rule.kind, { kind: rule.kind, level, rule: rule.id })
+      if (level === 'block') break
+    }
   }
   if (found.size === 0 && [...text.matchAll(TOKEN)].some(([t]) => looksRandom(t)))
     found.set('posible clave', { kind: 'posible clave', level: 'warn', rule: 'entropia' })

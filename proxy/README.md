@@ -49,3 +49,26 @@ Las reglas son datos, no están escritas en el hook:
 IT puede sumar reglas sin tocar el código con `reglasUrl`: un JSON como
 `[{ "kind": "proyecto secreto", "regex": "\\bProyecto Fénix\\b", "flags": "i", "level": "block" }]`.
 `level` puede ser `block` (🔴 frena) o `warn` (🟡 avisa).
+
+### Contexto
+
+Una regla puede pedir palabras cerca (`context`, a `window` caracteres). Sin ellas baja a 🟡 o
+no salta (`withoutContext`). Así "El DNI de Juan es 30.123.456" frena y "pedido 30.123.456" no.
+Igual con sueldos ("el sueldo de Juan es 2M"), datos de salud de empleados y CBU.
+
+### Linaje (de dónde vino el archivo)
+
+Además del contenido, se mira el origen (`rules/linaje.ts`): la URL de descarga que guarda macOS
+(`mdls kMDItemWhereFroms`), la carpeta (Finanzas, RR.HH., Legal) y las **etiquetas de
+sensibilidad de Microsoft** (MSIP / Purview) dentro de los .docx, .xlsx y .pptx. Un archivo bajado
+de Salesforce o etiquetado "Highly Confidential" se frena aunque su texto parezca inocente.
+
+### GLiNER local (por significado)
+
+`gliner/servidor.py` corre el modelo GLiNER (`urchade/gliner_multi_pii-v1`) **en la compu**: nada
+va a la nube. Detecta sueldos, datos de salud, cuentas, documentos y claves por lo que significan.
+
+**Viene con el producto:** `install.sh` / `install.ps1` lo instalan en `~/.shipba/gliner` (entorno de
+Python propio y el modelo ya bajado, ~1 GB) y completan `glinerUrl`. Al abrir Claude Code el mod lo
+prende solo en segundo plano. Si no hay Python, no se pudo instalar o todavía está cargando, el mod
+sigue con las reglas. `SHIPBA_GLINER=0` lo saltea.

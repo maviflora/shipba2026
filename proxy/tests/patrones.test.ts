@@ -48,3 +48,12 @@ test('lee el TOML de gitleaks, y si llega roto sigue con la copia', () => {
   expect(useGitleaks(parseGitleaks('no es un toml'))).toBe(60)
   useGitleaks(GITLEAKS)
 })
+
+test('el contexto decide: el mismo número cuenta sólo si hay palabras que lo confirmen', () => {
+  expect(detect('El DNI de Juan es 30.123.456')).toContain('DNI')
+  expect(detect('pedido 30.123.456 listo')).toEqual([])
+  expect(detect('el sueldo de Juan es 2M')).toContain('dato de RR.HH. (sueldo)')
+  expect(detect('compramos 2M de unidades')).toEqual([])
+  expect(detect('código 2850590940090418135201')).toEqual([])
+  expect(warnings('código 2850590940090418135201')).toContain('CBU')
+})
