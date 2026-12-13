@@ -23,7 +23,7 @@ Los Word se leen con `textutil` en Mac; en Windows y Linux, sólo `.docx`.
 
 `/proxy` muestra las últimas 20 llamadas. El código está en `hooks/register.tsx`.
 
-Cada bloqueo muestra un cartel rojo que parpadea sobre el cuadro de mensaje, una
+Cada bloqueo muestra un cartel que parpadea en rojo y amarillo sobre el cuadro de mensaje, una
 notificación y una sirena (`sounds/sirena.wav`).
 
 Cada bloqueo se avisa al dashboard de IT (`dashboardUrl`): quién (`persona`), por
