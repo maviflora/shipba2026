@@ -26,7 +26,7 @@ const shield = (x: number, y: number, s: number, fill: string) =>
 const initials = (name: string) =>
   name.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 2).map(word => word.charAt(0).toUpperCase()).join('') || '?'
 
-export function draw(s: Summary) {
+export function draw(s: Summary, filter = '') {
   const out: string[] = []
   let y = PAD
 
@@ -50,12 +50,20 @@ export function draw(s: Summary) {
     y += 86
   }
 
+  // Filtro elegido por Claude
+  if (filter !== '') {
+    out.push(rect(PAD, y, INNER, 36, 10, '#16304d', '#24588f'))
+    out.push(text(PAD + 16, y + 23, cut(`Mostrando: ${filter}`, 46), { size: 13.5, weight: 600 }))
+    out.push(text(W - PAD - 16, y + 23, 'filtrado por Claude', { size: 12, fill: '#b6d5f8', anchor: 'end' }))
+    y += 48
+  }
+
   // Número principal y ritmo
   out.push(rect(PAD, y, INNER, 142, 14, C.card, C.line))
   out.push(text(PAD + 18, y + 28, 'Bloqueos hoy', { size: 13, fill: C.muted }))
   out.push(text(PAD + 16, y + 86, `${s.today.length}`, { size: 60, weight: 700 }))
   const last = s.today[0]
-  out.push(text(PAD + 18, y + 116, last ? `Último a las ${hour(last.time)}` : 'Ninguno todavía', { size: 13, fill: C.muted }))
+  out.push(text(PAD + 18, y + 116, last === undefined ? (filter ? 'Ninguno con este filtro' : 'Ninguno todavía') : s.pending === 0 ? '✓ Todo resuelto' : `${s.pending} sin resolver`, { size: 13, fill: C.muted }))
   const chartX = PAD + 190
   const chartW = INNER - 190 - 18
   const step = chartW / SLOTS
@@ -117,10 +125,12 @@ export function draw(s: Summary) {
       out.push(`<path d="M${PAD + 24} ${y + 58}V${y + 58 + (recent.length - 1) * 50}" stroke="${C.line}" stroke-width="2"/>`)
     recent.forEach((one, i) => {
       const rowY = y + 58 + i * 50
-      out.push(`<circle cx="${PAD + 24}" cy="${rowY}" r="5" fill="${C.red}" stroke="${C.card}" stroke-width="3" paint-order="stroke"/>`)
+      out.push(`<circle cx="${PAD + 24}" cy="${rowY}" r="5" fill="${s.isResolved(one) ? C.green : C.red}" stroke="${C.card}" stroke-width="3" paint-order="stroke"/>`)
       out.push(text(PAD + 42, rowY + 5, cut(one.person, 36), { size: 14, weight: 600 }))
-      out.push(text(PAD + 42, rowY + 23, cut(`${kindsOf(one)} · ${sourceOf(one)}`, 56), { size: 12.5, fill: C.muted }))
+      out.push(text(PAD + 42, rowY + 23, cut(`${kindsOf(one)} · ${sourceOf(one)}`, s.isResolved(one) ? 44 : 56), { size: 12.5, fill: C.muted }))
       out.push(text(W - PAD - 18, rowY + 5, hour(one.time), { size: 12.5, fill: C.muted, anchor: 'end' }))
+      if (s.isResolved(one))
+        out.push(text(W - PAD - 18, rowY + 23, '✓ Resuelto', { size: 12.5, weight: 600, anchor: 'end' }))
     })
     y += listH + 12
   }
@@ -130,9 +140,10 @@ export function draw(s: Summary) {
 }
 
 // Lo mismo en palabras, para lectores de pantalla.
-export const describe = (s: Summary) =>
+export const describe = (s: Summary, filter = '') =>
   [
-    `IT Security, ${s.status}. ${s.today.length} bloqueos hoy.`,
+    filter && `Mostrando: ${filter}.`,
+    `IT Security, ${s.status}. ${s.today.length} bloqueos hoy, ${s.pending} sin resolver.`,
     s.fresh ? `Bloqueo nuevo: ${s.fresh.person}, ${kindsOf(s.fresh)}.` : '',
     ...s.today.slice(0, 6).map(one => `${hour(one.time)} ${one.person}: ${kindsOf(one)}, ${sourceOf(one)}.`),
   ].filter(Boolean).join(' ')

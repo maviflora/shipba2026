@@ -1,4 +1,4 @@
-import type { BlockEvent, Board } from '../types'
+import type { BlockEvent, Board, View } from '../types'
 
 export const SLOT_MS = 10 * 60 * 1000
 export const SLOTS = 12
@@ -20,9 +20,25 @@ function countBy(names: string[]) {
   return [...counts].sort((a, b) => b[1] - a[1])
 }
 
-export function summarize(board: Board | null, now: number) {
+export const ALL: View = { person: null, kind: null, status: 'todos' }
+
+// "gomez" encuentra "Gómez".
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+export function matches(event: BlockEvent, view: View, resolved: string[]) {
+  if (view.person !== null && !plain(event.person).includes(plain(view.person))) return false
+  if (view.kind !== null && !plain(event.kinds.join(', ')).includes(plain(view.kind))) return false
+  return view.status === 'todos' || resolved.includes(event.id) === (view.status === 'resueltos')
+}
+
+export function eventsOfToday(board: Board | null, now: number) {
   const day = new Date(now).toDateString()
-  const today = (board?.events ?? []).filter(one => new Date(one.time).toDateString() === day)
+  return (board?.events ?? []).filter(one => new Date(one.time).toDateString() === day)
+}
+
+export function summarize(board: Board | null, now: number, view: View = ALL, resolved: string[] = []) {
+  const all = eventsOfToday(board, now)
+  const today = all.filter(one => matches(one, view, resolved))
   // Bloqueos de las últimas dos horas, en tramos de diez minutos. El último es el actual.
   const slots = Array.from({ length: SLOTS }, () => 0)
   const current = Math.floor(now / SLOT_MS)
@@ -32,8 +48,11 @@ export function summarize(board: Board | null, now: number) {
   }
   return {
     today,
+    pending: today.filter(one => !resolved.includes(one.id)).length,
+    isResolved: (event: BlockEvent) => resolved.includes(event.id),
     slots,
-    fresh: today.find(one => one.id === board?.freshId),
+    // Una alerta nueva se ve siempre, aunque el filtro la deje afuera.
+    fresh: all.find(one => one.id === board?.freshId),
     people: countBy(today.map(one => one.person)),
     kinds: countBy(today.flatMap(one => one.kinds)),
     status: board === null ? 'Conectando' : board.isOnline ? 'En vivo' : 'Sin conexión',
