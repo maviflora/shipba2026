@@ -81,6 +81,11 @@ export const register: Register = (on, options) => {
     slack: String(options.slackWebhookUrl ?? '').trim(),
   }
   const rulesUrl = String(options.reglasUrl ?? '').trim()
+  // Excepciones: rutas que IT o la persona marcan como seguras (por ejemplo el código de otro mod).
+  const allowed = String(options.rutasPermitidas ?? '')
+    .split(',')
+    .map(part => part.trim().replaceAll('\\', '/'))
+    .filter(part => part.length >= 3)
   const glinerUrl = String(options.glinerUrl ?? '').trim().replace(/\/+$/, '')
   const gitleaksUrl = String(options.gitleaksUrl ?? GITLEAKS_URL).trim()
 
@@ -193,7 +198,10 @@ export const register: Register = (on, options) => {
 
     const path = e.tool === 'Read' ? e.file_path : undefined
     // El código del propio control nombra lo que busca: se puede leer.
-    const isOwn = path !== undefined && path.startsWith(`${$.plugin.root}/`) && !path.includes('/../')
+    const isOwn =
+      path !== undefined &&
+      !path.includes('/../') &&
+      (path.startsWith(`${$.plugin.root}/`) || allowed.some(part => path.replaceAll('\\', '/').includes(part)))
     if (path !== undefined && isMedia(path) && !isOwn) {
       let kinds: string[]
       try {

@@ -54,11 +54,21 @@ function isCbu(text: string) {
   return ok(all.slice(0, 8), [7, 1, 3, 9, 7, 1, 3]) && ok(all.slice(8), [3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3])
 }
 
+// Código que nombra un secreto sin contenerlo: process.env.X, config.apiKey, leer(ARCHIVO), ${X}.
+export function isCodeReference(value: string) {
+  return (
+    /^(?:process\.env|os\.environ|import\.meta|env\.|\$\{|<)/i.test(value) ||
+    /[()[\]]/.test(value) ||
+    /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(value)
+  )
+}
+
 function isNamedSecret(match: string, groups: (string | undefined)[]) {
   const [sign, raw = ''] = groups
   const value = raw.replace(/[.)\]!?]+$/, '')
   // Ejemplos y referencias, no valores: <tu-clave>, ${CLAVE}, process.env.CLAVE, ****
   if (value.length < 6 || /^(?:[<$*{[]|process\.env|os\.environ|x{4,}|\.{3})/i.test(value)) return false
+  if (sign === '=' && isCodeReference(value)) return false
   // "password=algo" alcanza. En una frase, el valor tiene que parecer una clave.
   return sign === '=' || /[\d!@#$%^&*_+]/.test(value)
 }
@@ -80,8 +90,10 @@ const compileSecret = (rule: SecretRule): Compiled => ({
   re: new RegExp(rule.regex, 'g'),
   keywords: rule.keywords,
   judge: m => {
-    if (rule.entropy === undefined) return 'block'
     const secret = (rule.secretGroup ? m[rule.secretGroup] : m.slice(1).find(Boolean)) ?? m[0]
+    // La regla genérica también agarra código (token = process.env.TOKEN): eso no es un secreto.
+    if (rule.id.startsWith('generic') && isCodeReference(secret)) return null
+    if (rule.entropy === undefined) return 'block'
     return entropy(secret) >= rule.entropy ? 'block' : null
   },
 })
