@@ -15,6 +15,24 @@
       "title": "Empleado",
       "description": "Nombre y área que ve IT, por ejemplo: Laura (Marketing)",
       "default": ""
+    },
+    "slackWebhookUrl": {
+      "type": "string",
+      "title": "Webhook de Slack",
+      "description": "URL de un Incoming Webhook (https://hooks.slack.com/services/...). Vacía: no se avisa a Slack.",
+      "default": ""
+    },
+    "reglasUrl": {
+      "type": "string",
+      "title": "Reglas de IT",
+      "description": "URL de un JSON con reglas extra (kind, regex, flags, level, keywords, check). Vacía: sólo las reglas que trae el mod.",
+      "default": ""
+    },
+    "gitleaksUrl": {
+      "type": "string",
+      "title": "Reglas de gitleaks",
+      "description": "De dónde se bajan las reglas de claves al abrir Claude Code. Vacía: sólo la copia que trae el mod.",
+      "default": "https://raw.githubusercontent.com/gitleaks/gitleaks/master/config/gitleaks.toml"
     }
   }
 }

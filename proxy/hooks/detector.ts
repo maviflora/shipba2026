@@ -1,7 +1,27 @@
 // Revisa un texto en esta computadora y dice qué tipo de dato sensible tiene.
 // Devuelve sólo el tipo, nunca el dato.
+//
+// Tres capas, todas como datos y no escritas en el hook:
+// 1. Reglas de gitleaks, bajadas de su repositorio (rules/gitleaks.ts es la copia sin internet).
+// 2. Reglas propias (rules/locales.ts y las que IT sume por URL): datos personales, sellos, etc.
+// 3. Entropía: un texto largo y "al azar" parece una clave aunque no tenga formato conocido (🟡 aviso).
+
+import { GITLEAKS } from '../rules/gitleaks'
+import { LOCALES } from '../rules/locales'
+import type { DataRule, Level, SecretRule } from '../rules/tipos'
+
+export type Finding = { kind: string; level: Level; rule: string }
 
 const digits = (text: string) => text.replace(/\D/g, '')
+
+// Bits por carácter (entropía de Shannon). Una clave al azar da 4 o más; una palabra, menos de 3.
+export function entropy(text: string) {
+  const counts = new Map<string, number>()
+  for (const c of text) counts.set(c, (counts.get(c) ?? 0) + 1)
+  let bits = 0
+  for (const n of counts.values()) bits -= (n / text.length) * Math.log2(n / text.length)
+  return bits
+}
 
 function isCard(text: string) {
   const all = digits(text)
@@ -24,31 +44,18 @@ function isCuit(text: string) {
   return check === Number(all[10])
 }
 
-// Claves que se reconocen por su formato.
-const KNOWN_KEYS = new RegExp(
-  [
-    String.raw`\b[srp]k_(?:live|test)_[A-Za-z0-9]{16,}`, // Stripe
-    String.raw`\bwhsec_[A-Za-z0-9]{16,}`, // webhooks de Stripe
-    String.raw`\bsk-[A-Za-z0-9_-]{20,}`, // Anthropic, OpenAI
-    String.raw`\bgh[pousr]_[A-Za-z0-9]{30,}`, // GitHub
-    String.raw`\bgithub_pat_\w{30,}`,
-    String.raw`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`, // AWS
-    String.raw`\bAIza[A-Za-z0-9_-]{30,}`, // Google
-    String.raw`\bxox[abeprs]-[A-Za-z0-9-]{10,}`, // Slack
-    String.raw`\bAPP_USR-[A-Za-z0-9-]{20,}`, // Mercado Pago
-    String.raw`\bglpat-[A-Za-z0-9_-]{20,}`, // GitLab
-    String.raw`\beyJ[\w-]+\.[\w-]+\.[\w-]+`, // JWT
-    String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----`,
-  ].join('|'),
-  'g',
-)
+// CBU: dos bloques (banco y cuenta) con su dígito verificador.
+function isCbu(text: string) {
+  const all = digits(text)
+  const ok = (part: string, weights: number[]) => {
+    const sum = weights.reduce((acc, w, i) => acc + w * Number(part[i]), 0)
+    return (10 - (sum % 10)) % 10 === Number(part[weights.length])
+  }
+  return ok(all.slice(0, 8), [7, 1, 3, 9, 7, 1, 3]) && ok(all.slice(8), [3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3])
+}
 
-// Secretos que se reconocen por cómo se los nombra: password=..., "mi clave es ...".
-const NAMED_SECRET =
-  /(?:contraseña|contrasena|password|passwd|pwd|clave|api[ _-]?key|secret|token)(?:[ _-](?:key|id|secreta|secreto|de \p{L}+))?["'`]?\s*(=|:|\bes\b|\bis\b)\s*["'`]?([^\s"'`,;]{6,})/giu
-
-function isRealSecret(match: string) {
-  const [, sign, raw = ''] = new RegExp(NAMED_SECRET.source, 'iu').exec(match) ?? []
+function isNamedSecret(match: string, groups: (string | undefined)[]) {
+  const [sign, raw = ''] = groups
   const value = raw.replace(/[.)\]!?]+$/, '')
   // Ejemplos y referencias, no valores: <tu-clave>, ${CLAVE}, process.env.CLAVE, ****
   if (value.length < 6 || /^(?:[<$*{[]|process\.env|os\.environ|x{4,}|\.{3})/i.test(value)) return false
@@ -56,19 +63,106 @@ function isRealSecret(match: string) {
   return sign === '=' || /[\d!@#$%^&*_+]/.test(value)
 }
 
-const RULES: { kind: string; re: RegExp; check?: (match: string) => boolean }[] = [
-  // Sólo en mayúsculas: es el sello de un documento, no la palabra en una charla.
-  { kind: 'documento marcado CONFIDENCIAL', re: /(?<![A-ZÁÉÍÓÚÑ])CONFIDENCIAL(?:ES)?(?![A-ZÁÉÍÓÚÑ])/g },
-  { kind: 'CUIT/CUIL', re: /(?<!\d)(?:20|2[3-7]|3[034])[- ]?\d{8}[- ]?\d(?!\d)/g, check: isCuit },
-  { kind: 'tarjeta', re: /(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g, check: isCard },
-  { kind: 'clave de API o token', re: KNOWN_KEYS },
-  { kind: 'contraseña o secreto', re: NAMED_SECRET, check: isRealSecret },
-  // usuario:contraseña@servidor, como en la URL de una base de datos.
-  { kind: 'contraseña en una URL', re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:(?![<$*{])[^\s@/]+@/gi },
-]
+const VALIDATORS: Record<NonNullable<DataRule['check']>, (match: string, groups: (string | undefined)[]) => boolean> = {
+  luhn: isCard,
+  cuit: isCuit,
+  cbu: isCbu,
+  'secreto-con-nombre': isNamedSecret,
+}
 
+type Compiled = { id: string; kind: string; level: Level; re: RegExp; keywords?: string[]; accept: (m: RegExpMatchArray) => boolean }
+
+const compileSecret = (rule: SecretRule): Compiled => ({
+  id: rule.id,
+  kind: 'clave de API o token',
+  level: 'block',
+  re: new RegExp(rule.regex, 'g'),
+  keywords: rule.keywords,
+  accept: m => {
+    if (rule.entropy === undefined) return true
+    const secret = (rule.secretGroup ? m[rule.secretGroup] : m.slice(1).find(Boolean)) ?? m[0]
+    return entropy(secret) >= rule.entropy
+  },
+})
+
+const compileData = (rule: DataRule, i: number): Compiled => {
+  const validate = rule.check === undefined ? undefined : VALIDATORS[rule.check]
+  return {
+    id: `propia-${i}`,
+    kind: rule.kind,
+    level: rule.level ?? 'block',
+    re: new RegExp(rule.regex, rule.flags?.includes('g') ? rule.flags : `${rule.flags ?? ''}g`),
+    keywords: rule.keywords?.map(k => k.toLowerCase()),
+    accept: m => validate === undefined || validate(m[0], m.slice(1)),
+  }
+}
+
+let gitleaks = GITLEAKS.map(compileSecret)
+const LOCAL = LOCALES.map(compileData)
+let extra: Compiled[] = []
+
+// Reglas de gitleaks bajadas de su repositorio. Reemplazan a la copia que trae el mod
+// sólo si llegaron bien; una regla que JavaScript no entiende se saltea.
+export function useGitleaks(rules: SecretRule[]) {
+  const compiled = rules.flatMap(rule => {
+    try {
+      return [compileSecret(rule)]
+    } catch {
+      return []
+    }
+  })
+  if (compiled.length >= 50) gitleaks = compiled
+  return gitleaks.length
+}
+
+// Reglas que suma IT (por ejemplo desde `reglasUrl`). Una regla mal escrita se saltea, no rompe el control.
+export function useExtraRules(rules: unknown) {
+  if (!Array.isArray(rules)) return 0
+  extra = rules.flatMap((rule: DataRule, i) => {
+    try {
+      if (typeof rule?.kind !== 'string' || typeof rule?.regex !== 'string') return []
+      if (rule.check !== undefined && !(rule.check in VALIDATORS)) return []
+      return [compileData(rule, 1000 + i)]
+    } catch {
+      return []
+    }
+  })
+  return extra.length
+}
+
+// Tokens largos y al azar que ninguna regla reconoció: pueden ser una clave.
+const TOKEN = /[A-Za-z0-9+/_=-]{24,}/g
+function looksRandom(token: string) {
+  if (/^\d+$/.test(token) || /^[a-z]+$/i.test(token)) return false
+  // Rutas, URLs y palabras unidas con guiones no son claves.
+  if (/^(?:[a-z]+[-_/])+[a-z]+$/i.test(token)) return false
+  const classes = [/[a-z]/, /[A-Z]/, /\d/].filter(re => re.test(token)).length
+  return classes >= 2 && entropy(token) >= 4.2
+}
+
+export function scan(text: string): Finding[] {
+  const lower = text.toLowerCase()
+  const found = new Map<string, Finding>()
+  for (const rule of [...gitleaks, ...LOCAL, ...extra]) {
+    if (rule.keywords?.length && !rule.keywords.some(k => lower.includes(k))) continue
+    if (found.get(rule.kind)?.level === 'block') continue
+    for (const m of text.matchAll(rule.re))
+      if (rule.accept(m)) {
+        found.set(rule.kind, { kind: rule.kind, level: rule.level, rule: rule.id })
+        break
+      }
+  }
+  if (found.size === 0 && [...text.matchAll(TOKEN)].some(([t]) => looksRandom(t)))
+    found.set('posible clave', { kind: 'posible clave', level: 'warn', rule: 'entropia' })
+  return [...found.values()]
+}
+
+// Lo que se frena (🔴). Mantiene la forma de antes: una lista de tipos.
 export function detect(text: string): string[] {
-  return RULES.filter(({ re, check }) =>
-    [...text.matchAll(re)].some(([match]) => check === undefined || check(match)),
-  ).map(rule => rule.kind)
+  return scan(text).filter(f => f.level === 'block').map(f => f.kind)
+}
+
+// Lo que sólo se avisa (🟡).
+export function warnings(text: string): string[] {
+  return scan(text).filter(f => f.level === 'warn').map(f => f.kind)
 }

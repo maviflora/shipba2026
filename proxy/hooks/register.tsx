@@ -2,8 +2,10 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Alarm, LogEntry } from '../types'
-import { detect } from './detector'
+import { detect, useExtraRules, useGitleaks, warnings } from './detector'
+import { GITLEAKS_URL, parseGitleaks } from './gitleaks'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
+import { notifySlack } from './slack'
 
 const MAX_ENTRIES = 200
 // Traen contenido público de la web, no datos de la empresa.
@@ -41,11 +43,12 @@ async function blink($: EngineInterface, shown: Alarm) {
   }
 }
 
-type Report = { url: string; person: string }
+type Report = { url: string; person: string; slack: string }
 
 // Avisa a IT quién y qué tipo de dato. Ni el contenido ni el nombre del archivo salen de acá.
 // Corre aparte: si el dashboard no responde, el bloqueo sigue igual.
 function report($: EngineInterface, to: Report, source: string, kinds: string[]) {
+  if (to.slack !== '') void notifySlack($, to.slack, { person: to.person, source, kinds: [...new Set(kinds)] }).catch(() => undefined)
   if (to.url === '') return
   void $.http
     .fetch(`${to.url}/api/events`, {
@@ -70,13 +73,28 @@ export const register: Register = (on, options) => {
   const it: Report = {
     url: String(options.dashboardUrl ?? '').replace(/\/+$/, ''),
     person: String(options.persona ?? ''),
+    slack: String(options.slackWebhookUrl ?? '').trim(),
   }
+  const rulesUrl = String(options.reglasUrl ?? '').trim()
+  const gitleaksUrl = String(options.gitleaksUrl ?? GITLEAKS_URL).trim()
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'proxy',
       description: 'Muestra las últimas llamadas que pasaron por el proxy',
     })
+    // Las reglas de gitleaks al día, directo de su repositorio. Sin internet: la copia del mod.
+    if (gitleaksUrl !== '')
+      try {
+        const res = await $.http.fetch(gitleaksUrl, { method: 'GET', timeoutMs: 6000 })
+        if (res.ok) useGitleaks(parseGitleaks(res.text))
+      } catch {}
+    // Reglas que IT administra en un solo lugar. Si no responde, quedan las que vienen con el mod.
+    if (rulesUrl !== '')
+      try {
+        const res = await $.http.fetch(rulesUrl, { method: 'GET', timeoutMs: 4000 })
+        if (res.ok) useExtraRules(JSON.parse(res.text))
+      } catch {}
     return next(e)
   })
 
@@ -99,6 +117,9 @@ export const register: Register = (on, options) => {
     }
     if (found.size === 0) {
       await update($, alarm, () => null)
+      // 🟡 Parece una clave pero no hay certeza: se avisa y se deja pasar.
+      const doubts = warnings(e.text)
+      if (doubts.length > 0) $.ui.toast(`⚠️ Ojo: tu mensaje parece tener ${doubts.join(', ')}. Si es una clave real, no la compartas.`)
       return next(e)
     }
 
