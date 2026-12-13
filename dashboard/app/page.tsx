@@ -16,6 +16,29 @@ function countBy(names: string[]) {
   return [...counts].sort((a, b) => b[1] - a[1])
 }
 
+type SlackState = { ready: boolean; channel: string | null; team: string | null }
+
+// "Add to Slack": un clic, Slack pregunta el canal y cada bloqueo llega ahí.
+function SlackButton() {
+  const [slack, setSlack] = useState<SlackState | null>(null)
+  const [result, setResult] = useState<string | null>(null)
+  useEffect(() => {
+    setResult(new URLSearchParams(window.location.search).get('slack'))
+    fetch('/api/slack', { cache: 'no-store' })
+      .then(response => response.json())
+      .then(setSlack)
+      .catch(() => setSlack(null))
+  }, [])
+  if (slack === null || !slack.ready) return null
+  if (slack.channel)
+    return <span className="slack on" title={slack.team ?? ''}>✓ Avisando en Slack: {slack.channel}</span>
+  return (
+    <a className="slack" href="/api/slack/install">
+      {result === 'error' ? 'No se conectó, probá de nuevo: ' : ''}Add to Slack
+    </a>
+  )
+}
+
 function Bars({ title, rows }: { title: string; rows: [string, number][] }) {
   const max = Math.max(1, ...rows.map(([, n]) => n))
   return (
@@ -85,7 +108,10 @@ export default function Page() {
           <h1>IT Security</h1>
           <p className="muted">Información confidencial frenada antes de llegar a Claude</p>
         </div>
-        <span className={isOnline ? 'live' : 'live off'}>{isOnline ? '● En vivo' : '▲ Sin conexión'}</span>
+        <div className="actions">
+          <SlackButton />
+          <span className={isOnline ? 'live' : 'live off'}>{isOnline ? '● En vivo' : '▲ Sin conexión'}</span>
+        </div>
       </header>
 
       <div role="status" className={fresh ? 'alert on' : 'alert'}>
