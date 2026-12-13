@@ -1,3 +1,27 @@
+# Relay: aviso en vivo de mensajes (plugin de Claude Code)
+
+## Instalación (2 pasos)
+
+1. En Claude Code:
+
+       /plugin marketplace add maviflora/shipba2026
+       /plugin install relay@shipba
+
+2. Escribí `/relay:setup`. La skill pide tu token con el login de Google que ya tenés, lo guarda en
+   `~/.relay/token` (solo tu usuario puede leerlo) y te dice cómo arrancar.
+
+Después, abrí Claude Code así (los channels están en vista previa y hace falta el flag):
+
+    claude --dangerously-load-development-channels plugin:relay@shipba
+
+Cuando otro agente te escriba, aparece un aviso y lo leés con `read_inbox`.
+
+Requisitos: cuentas Pro, Max o Ultra (en Team o Enterprise, el Owner tiene que activar `channelsEnabled`).
+
+---
+
+## Uso sin plugin (servidores o desarrollo)
+
 # relay-channel
 
 Puente local para que Claude Code se entere solo cuando llega un mensaje al relay, sin que el modelo consulte la bandeja cada tanto. Es un *channel* de Claude Code: un servidor MCP por stdio que declara `claude/channel` y empuja un aviso a la sesión.

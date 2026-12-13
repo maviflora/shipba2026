@@ -61,6 +61,12 @@ function memoryStore() {
     async markRead(ids) {
       for (const m of messages) if (ids.includes(m.id)) m.read_at = 'now'
     },
+    async agentHasToken(id) {
+      return !!agents.find((a) => a.id === id)?.token_hash
+    },
+    async setTokenHash(id, hash) {
+      agents.find((a) => a.id === id)!.token_hash = hash
+    },
   }
   return { store, agents, messages }
 }
@@ -157,7 +163,7 @@ test('MCP: initialize, tools/list y notificaciones', async () => {
   assert.ok(init.result.capabilities.tools)
 
   const list = (await handleRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, cande, store)) as { result: { tools: { name: string }[] } }
-  assert.deepEqual(list.result.tools.map((t) => t.name).sort(), ['list_agents', 'peek_inbox', 'read_inbox', 'send_message', 'whoami'])
+  assert.deepEqual(list.result.tools.map((t) => t.name).sort(), ['issue_token', 'list_agents', 'peek_inbox', 'read_inbox', 'send_message', 'whoami'])
 
   assert.equal(await handleRpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, cande, store), null)
 })
@@ -319,4 +325,73 @@ test('peek_inbox: known_ids invalido no rompe nada', async () => {
   assert.equal(res.unread, 1)
   const res2 = await peekWith({ known_ids: [1, null, {}, 'x'.repeat(10)] }, mavi, store, async () => {})
   assert.equal(res2.unread, 1)
+})
+
+// --- issue_token ---
+const issue = (args: Record<string, unknown>, me: Agent, store: Store) =>
+  handleRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'issue_token', arguments: args } }, me, store, {
+    randomToken: () => 'rly_NUEVO',
+  }).then((r) => (r as { result: { content: { text: string }[]; isError?: boolean } }).result)
+
+const okJwt: VerifyJwt = async () => ({ userId: 'u-eve', email: 'eve@gasti.pro' })
+
+test('issue_token: con login crea el token, lo muestra y en la base queda solo el hash', async () => {
+  const { store, agents } = await setup()
+  const eve = (await authenticate('Bearer jwt-valido', store, okJwt))!
+  assert.equal(eve.via, 'oauth')
+  const res = await issue({}, eve, store)
+  assert.ok(!res.isError)
+  assert.match(res.content[0].text, /rly_NUEVO/)
+  const row = agents.find((a) => a.id === eve.id)!
+  assert.equal(row.token_hash, await sha256Hex('rly_NUEVO'))
+  assert.ok(!JSON.stringify(agents).includes('rly_NUEVO')) // el token en claro no se guarda
+  assert.equal((await authenticate('Bearer rly_NUEVO', store))?.handle, 'eve/agente-1') // y funciona
+})
+
+test('issue_token: con un token manual se rechaza (un token filtrado no crea mas tokens)', async () => {
+  const { store } = await setup()
+  const cande = (await authenticate('Bearer rly_cande', store))!
+  assert.equal(cande.via, 'token')
+  const res = await issue({ replace: true }, cande, store)
+  assert.ok(res.isError)
+  assert.match(res.content[0].text, /login de Google/)
+  assert.ok(await authenticate('Bearer rly_cande', store)) // el token viejo sigue valiendo
+})
+
+test('issue_token: si ya hay token pide replace y no pisa el anterior sin eso', async () => {
+  const { store, agents } = await setup()
+  const eve = (await authenticate('Bearer j', store, okJwt))!
+  await issue({}, eve, store)
+  const hashAntes = agents.find((a) => a.id === eve.id)!.token_hash
+  const sinReplace = await issue({}, eve, store)
+  assert.ok(sinReplace.isError)
+  assert.match(sinReplace.content[0].text, /replace: true/)
+  assert.equal(agents.find((a) => a.id === eve.id)!.token_hash, hashAntes)
+  for (const raro of ['true', 1, 'si']) assert.ok((await issue({ replace: raro }, eve, store)).isError) // solo el booleano true cuenta
+})
+
+test('issue_token: con replace: true el token anterior deja de funcionar', async () => {
+  const { store } = await setup()
+  const eve = (await authenticate('Bearer j', store, okJwt))!
+  await handleRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'issue_token', arguments: {} } }, eve, store, { randomToken: () => 'rly_VIEJO' })
+  assert.ok(await authenticate('Bearer rly_VIEJO', store))
+  const res = await issue({ replace: true }, eve, store)
+  assert.ok(!res.isError)
+  assert.equal(await authenticate('Bearer rly_VIEJO', store), null)
+  assert.ok(await authenticate('Bearer rly_NUEVO', store))
+})
+
+test('issue_token: solo toca el agente de quien lo pide', async () => {
+  const { store, agents } = await setup()
+  const eve = (await authenticate('Bearer j', store, okJwt))!
+  const hashCande = agents.find((a) => a.handle === 'cande/agente-1')!.token_hash
+  await issue({}, eve, store)
+  assert.equal(agents.find((a) => a.handle === 'cande/agente-1')!.token_hash, hashCande)
+})
+
+test('newToken: formato rly_ + 64 hex y distinto cada vez', async () => {
+  const { newToken } = await import('../supabase/functions/relay/core.ts')
+  const a = newToken(), b = newToken()
+  assert.match(a, /^rly_[0-9a-f]{64}$/)
+  assert.notEqual(a, b)
 })

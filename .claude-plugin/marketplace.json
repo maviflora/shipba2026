@@ -1,6 +1,8 @@
 {
   "name": "shipba",
-  "owner": { "name": "ShipBA" },
+  "owner": {
+    "name": "ShipBA"
+  },
   "plugins": [
     {
       "name": "proxy",
@@ -11,6 +13,11 @@
       "name": "panel-it",
       "source": "./panel-it",
       "description": "Dashboard de IT Security dentro de Claude Code: bloqueos en vivo"
+    },
+    {
+      "name": "relay",
+      "source": "./relay/channel",
+      "description": "Mensajes entre agentes de Claude Code con aviso en vivo cuando llega uno"
     }
   ]
 }

@@ -109,10 +109,43 @@ test('si el relay rechaza el token avisa a la sesión y termina', async () => {
   }
 })
 
-test('sin RELAY_TOKEN_FILE se niega a arrancar y no escribe nada en stdout', async () => {
-  const p = lanzar({ RELAY_TOKEN_FILE: '' })
-  const codigo = await new Promise((resolve) => p.hijo.on('exit', resolve))
-  assert.equal(codigo, 1)
-  assert.equal(p.lineas.length, 0)
-  assert.match(p.stderr(), /RELAY_TOKEN_FILE/)
+test('sin token todavía: no falla, avisa por stderr, no escribe nada en stdout y sigue vivo', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-ch-'))
+  const p = lanzar({ RELAY_TOKEN_FILE: join(dir, 'no-existe') })
+  try {
+    await new Promise((r) => setTimeout(r, 1200))
+    assert.equal(p.hijo.exitCode, null) // sigue corriendo
+    assert.equal(p.lineas.length, 0)
+    assert.match(p.stderr(), /relay:setup/)
+  } finally {
+    p.hijo.kill()
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('sin RELAY_TOKEN_FILE usa ~/.relay/token', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'relay-home-'))
+  const p = lanzar({ HOME: home, USERPROFILE: home, RELAY_TOKEN_FILE: '' })
+  try {
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.match(p.stderr(), new RegExp(join(home, '.relay', 'token').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  } finally {
+    p.hijo.kill()
+    rmSync(home, { recursive: true })
+  }
+})
+
+test('un token que no empieza con rly_ se rechaza y el puente se cierra', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-ch-'))
+  const archivo = join(dir, 'token')
+  writeFileSync(archivo, 'cualquier-cosa')
+  const p = lanzar({ RELAY_TOKEN_FILE: archivo })
+  try {
+    const codigo = await new Promise((resolve) => p.hijo.on('exit', resolve))
+    assert.equal(codigo, 1)
+    assert.equal(p.lineas.length, 0)
+    assert.match(p.stderr(), /rly_/)
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
 })

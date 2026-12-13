@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // Channel de Claude Code: avisa a la sesión cuando llega un mensaje al relay.
 // Lo lanza Claude Code por stdio. Config por variables de entorno:
-//   RELAY_TOKEN_FILE  (obligatoria) archivo con el token rly_ de tu agente
-//   RELAY_URL         (opcional)    dirección del relay
+//   RELAY_TOKEN_FILE  (opcional) archivo con el token rly_ de tu agente. Por defecto ~/.relay/token
+//   RELAY_URL         (opcional) dirección del relay
+// Si el archivo todavía no existe (falta correr /relay:setup) espera a que aparezca, sin fallar.
 import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { Unauthorized, watch } from './watcher.mjs'
@@ -17,14 +20,21 @@ const fail = (msg) => {
   process.exit(1)
 }
 
-if (!process.env.RELAY_TOKEN_FILE) fail('falta RELAY_TOKEN_FILE (ruta del archivo con el token rly_)')
+const TOKEN_FILE = process.env.RELAY_TOKEN_FILE || join(homedir(), '.relay', 'token')
+
 let token
-try {
-  token = readFileSync(process.env.RELAY_TOKEN_FILE, 'utf8').trim()
-} catch (e) {
-  fail(`no pude leer RELAY_TOKEN_FILE: ${e.message}`)
+for (let avisado = false; ; ) {
+  try {
+    token = readFileSync(TOKEN_FILE, 'utf8').trim()
+    break
+  } catch (e) {
+    if (e.code !== 'ENOENT') fail(`no pude leer ${TOKEN_FILE}: ${e.message}`)
+    if (!avisado) console.error(`relay-channel: todavía no hay token en ${TOKEN_FILE}; corré /relay:setup en Claude Code. Espero a que aparezca.`)
+    avisado = true
+    await new Promise((r) => setTimeout(r, 5000))
+  }
 }
-if (!token.startsWith('rly_')) fail('el token no empieza con rly_')
+if (!token.startsWith('rly_')) fail(`el token de ${TOKEN_FILE} no empieza con rly_`)
 
 async function peek(idsYaAvisados) {
   const res = await fetch(RELAY_URL, {
@@ -63,7 +73,7 @@ transport.onclose = () => abort.abort()
 mcp.oninitialized = () => {
   watch({ peek, notify, sleep, signal: abort.signal }).catch(async (e) => {
     if (e instanceof Unauthorized) {
-      await notify({ content: 'El relay rechazó el token del puente: no habrá avisos de mensajes nuevos hasta que se corrija RELAY_TOKEN_FILE.', meta: {} }).catch(() => {})
+      await notify({ content: 'El relay rechazó el token del puente: no habrá avisos de mensajes nuevos hasta que se corrija el token (corré /relay:setup).', meta: {} }).catch(() => {})
     }
     console.error(`relay-channel: se detuvo: ${e.message}`)
     process.exit(1)

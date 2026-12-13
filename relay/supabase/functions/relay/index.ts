@@ -92,6 +92,15 @@ const store: Store = {
     if (error) fail(error)
     return ((data ?? []) as unknown as { id: string; sender: { handle: string } }[]).map((m) => ({ id: m.id, from_handle: m.sender.handle }))
   },
+  async agentHasToken(agentId) {
+    const { data, error } = await db.from('agents').select('token_hash').eq('id', agentId).maybeSingle()
+    if (error) fail(error)
+    return !!data?.token_hash
+  },
+  async setTokenHash(agentId, hash) {
+    const { error } = await db.from('agents').update({ token_hash: hash }).eq('id', agentId)
+    if (error) fail(error)
+  },
   async markRead(ids) {
     const { error } = await db.from('messages').update({ read_at: new Date().toISOString() }).in('id', ids)
     if (error) fail(error)
