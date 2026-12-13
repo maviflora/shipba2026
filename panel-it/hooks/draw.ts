@@ -39,7 +39,7 @@ const iconOf = (kind: string) => ICONS.find(([re]) => re.test(kind))?.[1] ?? OTH
 const initials = (name: string) =>
   name.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 2).map(word => word.charAt(0).toUpperCase()).join('') || '?'
 
-export function draw(s: Summary, filter = '') {
+export function draw(s: Summary) {
   const out: string[] = []
   let y = PAD + 2
 
@@ -62,28 +62,16 @@ export function draw(s: Summary, filter = '') {
     y += 90
   }
 
-  // Filtro elegido por Claude
-  if (filter !== '') {
-    out.push(rect(PAD, y, INNER, 38, 19, C.yellow))
-    out.push(text(PAD + 18, y + 24.5, cut(`Mostrando: ${filter}`, 42), { size: 14, weight: 700 }))
-    out.push(text(W - PAD - 18, y + 24.5, 'filtrado por Claude', { size: 12.5, anchor: 'end' }))
-    y += 50
-  }
-
-  // Total, con un anillo que se completa a medida que se resuelven
+  // Total
   const total = s.today.length
-  const done = total - s.pending
   out.push(rect(PAD, y, INNER, 158, 20, C.dark))
   const cx = PAD + 80
   const cy = y + 79
-  const round = 2 * Math.PI * 54
   out.push(`<circle cx="${cx}" cy="${cy}" r="54" fill="none" stroke="${total === 0 ? C.darkTrack : C.red}" stroke-width="11"/>`)
-  if (done > 0)
-    out.push(`<circle cx="${cx}" cy="${cy}" r="54" fill="none" stroke="#3ecf9a" stroke-width="11" stroke-dasharray="${(done / total) * round} ${round}" transform="rotate(-90 ${cx} ${cy})"/>`)
   out.push(text(cx, cy + 15, `${total}`, { size: total > 99 ? 34 : 44, weight: 700, fill: '#fff', anchor: 'middle' }))
   const rx = PAD + 164
   out.push(text(rx, y + 36, total === 1 ? 'bloqueo hoy' : 'bloqueos hoy', { size: 17, weight: 600, fill: '#fff' }))
-  const state = !s.isOnline ? 'Sin conexión: pueden faltar bloqueos' : total === 0 ? (filter ? 'Ninguno con este filtro' : 'Todo tranquilo') : s.pending === 0 ? '✓ Todo resuelto' : `${s.pending} sin resolver`
+  const state = !s.isOnline ? 'Sin conexión: pueden faltar bloqueos' : total === 0 ? 'Todo tranquilo' : 'Ninguno llegó a Claude'
   out.push(text(rx, y + 57, state, { size: 13.5, fill: '#c9cbd2' }))
   const chartW = INNER - 164 - 22
   const step = chartW / SLOTS
@@ -125,16 +113,14 @@ export function draw(s: Summary, filter = '') {
     out.push(rect(PAD, y, INNER, recent.length * 62, 18, C.card, C.line))
     recent.forEach((one, i) => {
       const rowY = y + i * 62
-      const isDone = s.isResolved(one)
       if (i > 0) out.push(`<path d="M${PAD + 66} ${rowY}H${W - PAD - 16}" stroke="${C.line}"/>`)
       out.push(`<circle cx="${PAD + 36}" cy="${rowY + 31}" r="18" fill="${C.track}"/>`)
       out.push(text(PAD + 36, rowY + 35.5, initials(one.person), { size: 13, weight: 700, anchor: 'middle' }))
       out.push(text(PAD + 66, rowY + 27, cut(one.person, 28), { size: 14.5, weight: 600 }))
       out.push(text(PAD + 66, rowY + 46, cut(`${kindsOf(one)} · ${sourceOf(one)}`, 42), { size: 12.5, fill: C.soft }))
       out.push(text(W - PAD - 16, rowY + 24, hour(one.time), { size: 12, fill: C.soft, anchor: 'end' }))
-      const label = isDone ? '✓ Resuelto' : 'Bloqueado'
-      out.push(rect(W - PAD - 16 - 76, rowY + 32, 76, 20, 10, isDone ? C.greenSoft : C.redSoft))
-      out.push(text(W - PAD - 16 - 38, rowY + 46, label, { size: 11.5, weight: 700, fill: isDone ? C.green : C.redInk, anchor: 'middle' }))
+      out.push(rect(W - PAD - 16 - 76, rowY + 32, 76, 20, 10, C.redSoft))
+      out.push(text(W - PAD - 16 - 38, rowY + 46, 'Bloqueado', { size: 11.5, weight: 700, fill: C.redInk, anchor: 'middle' }))
     })
     y += recent.length * 62
   }
@@ -144,10 +130,9 @@ export function draw(s: Summary, filter = '') {
 }
 
 // Lo mismo en palabras, para lectores de pantalla.
-export const describe = (s: Summary, filter = '') =>
+export const describe = (s: Summary) =>
   [
-    filter && `Mostrando: ${filter}.`,
-    `IT Security, ${s.status}. ${s.today.length} bloqueos hoy, ${s.pending} sin resolver.`,
+    `IT Security, ${s.status}. ${s.today.length} bloqueos hoy.`,
     s.fresh ? `Bloqueo nuevo: ${s.fresh.person}, ${kindsOf(s.fresh)}.` : '',
     ...s.today.slice(0, 6).map(one => `${hour(one.time)} ${one.person}: ${kindsOf(one)}, ${sourceOf(one)}.`),
   ].filter(Boolean).join(' ')

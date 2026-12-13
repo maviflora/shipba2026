@@ -9,15 +9,8 @@ export type Board = {
   slot: number
 }
 
-// Lo que Claude eligió mostrar.
-export type View = {
-  person: string | null
-  kind: string | null
-  status: 'todos' | 'pendientes' | 'resueltos'
-}
-
 declare module 'claude-code' {
   interface PluginState {
-    'panel-it': { board: Shaped<Board | null>; view: Shaped<View>; resolved: Shaped<string[]> }
+    'panel-it': { board: Shaped<Board | null> }
   }
 }
