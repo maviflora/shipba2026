@@ -7,8 +7,11 @@ export type LogEntry = {
   detail?: string
 }
 
+// El cartel rojo. `isLit` alterna mientras parpadea.
+export type Alarm = { title: string; detail: string; isLit: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
-    proxy: { calls: Shaped<LogEntry[]> }
+    proxy: { calls: Shaped<LogEntry[]>; alarm: Alarm | null }
   }
 }

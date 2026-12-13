@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { LogEntry } from '../types'
+import type { Alarm, LogEntry } from '../types'
 import { detect } from './detector'
 import { isMedia, textOfAttachment, textOfFile } from './extract'
 
@@ -9,6 +9,7 @@ const MAX_ENTRIES = 200
 // Traen contenido público de la web, no datos de la empresa.
 const PUBLIC_TOOLS = ['WebFetch', 'WebSearch']
 const calls = atom({ plugin: 'proxy', key: 'calls' } as const, [], { shape: 'calls-1' })
+const alarm = atom({ plugin: 'proxy', key: 'alarm' } as const, null)
 
 async function agentOf($: EngineInterface, agentId?: string) {
   if (agentId === undefined) return 'principal'
@@ -20,13 +21,33 @@ async function agentOf($: EngineInterface, agentId?: string) {
 const safeName = (name: string) =>
   detect(name).some(kind => !kind.includes('CONFIDENCIAL')) ? 'un archivo' : name
 
+// Cartel rojo que parpadea, sirena y notificación. Corre aparte y nunca demora ni rompe el bloqueo.
+let lastSiren = 0
+function raiseAlarm($: EngineInterface, title: string, detail: string) {
+  $.ui.toast(`🚨 ${title}: ${detail}`)
+  if (Date.now() - lastSiren > 3000) {
+    lastSiren = Date.now()
+    void $.audio.play({ asset: 'sounds/sirena.wav' }).catch(() => undefined)
+  }
+  void blink($, { title, detail, isLit: true }).catch(() => undefined)
+}
+
+async function blink($: EngineInterface, shown: Alarm) {
+  await update($, alarm, () => shown)
+  for (let i = 0; i < 6; i++) {
+    await $.clock.sleep(350)
+    // Si ya la cerraron, no vuelve a aparecer.
+    await update($, alarm, now => now && { ...now, isLit: i % 2 === 1 })
+  }
+}
+
 async function block($: EngineInterface, tool: string, detail: string) {
   const time = Date.now()
   const entry: LogEntry = {
     id: `${tool}-${time}`, time, agent: 'persona', tool, status: 'bloqueado', detail,
   }
   await update($, calls, list => [...list, entry].slice(-MAX_ENTRIES))
-  $.ui.toast(`🚨 Bloqueado: ${detail}`)
+  raiseAlarm($, tool === 'mensaje' ? 'MENSAJE BLOQUEADO' : 'ARCHIVO BLOQUEADO', detail)
 }
 
 export const register: Register = on => {
@@ -52,7 +73,10 @@ export const register: Register = on => {
       }
       for (const kind of kinds) found.add(`${kind} en ${safeName(name)}`)
     }
-    if (found.size === 0) return next(e)
+    if (found.size === 0) {
+      await update($, alarm, () => null)
+      return next(e)
+    }
 
     const detail = [...found].join(', ')
     await block($, 'mensaje', detail)
@@ -96,7 +120,7 @@ export const register: Register = on => {
     const refuse = async (kinds: string[]) => {
       const detail = [...new Set(kinds)].join(', ')
       await settle('bloqueado', detail)
-      $.ui.toast(`🚨 Bloqueado: ${detail}`)
+      raiseAlarm($, 'CONTENIDO BLOQUEADO', detail)
       return {
         deny: `El control de datos confidenciales retuvo este contenido (${detail}). No intentes obtenerlo por otro camino: avisale a la persona.`,
       }
@@ -131,6 +155,22 @@ export const register: Register = on => {
     $.ui.status(`proxy: ${entry.agent} → ${entry.tool} (${status})`)
     return ran
   }).catch(() => ({ deny: 'Contenido retenido: falló el control de datos confidenciales.' }))
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const now = await read($, alarm)
+    if (now === null) return next(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const red = now.isLit ? '#d90429' : '#5c0011'
+
+    return (
+      <Box flexDirection="column" alignItems="center" width="100%" backgroundColor={red} paddingX={2} paddingY={1} gap={1}>
+        <Text bold size="title" color="#ffffff">{`🚨 ${now.title} 🚨`}</Text>
+        <Text bold color="#ffffff">{now.detail}</Text>
+        <Text color="#ffffff">El contenido no llegó a Claude.</Text>
+        <Button key="cerrar-alarma" label="Entendido" onPress={() => update($, alarm, () => null)} />
+      </Box>
+    )
+  })
 
   on('command.run', { command: 'proxy' }, async $ => {
     const list = await read($, calls)
