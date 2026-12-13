@@ -1,0 +1,6 @@
+{
+  "name": "proxy",
+  "version": "0.1.0",
+  "description": "Frena datos confidenciales antes de que lleguen a Claude",
+  "types": "./types/index.d.ts"
+}
