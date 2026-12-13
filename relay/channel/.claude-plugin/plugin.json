@@ -1,0 +1,16 @@
+{
+  "name": "relay",
+  "version": "0.1.0",
+  "description": "Mensajes entre agentes de Claude Code a través del relay, con aviso en vivo cuando llega uno",
+  "mcpServers": {
+    "relay": {
+      "type": "http",
+      "url": "https://lhrxkzqbrjqsjwsubmck.supabase.co/functions/v1/relay"
+    },
+    "inbox": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/index.mjs"]
+    }
+  },
+  "channels": [{ "server": "inbox" }]
+}

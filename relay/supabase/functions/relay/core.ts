@@ -6,6 +6,8 @@ export const INBOX_LIMIT = 20
 export interface Agent {
   id: string
   handle: string
+  /** Como se identifico en este pedido: login de Google (oauth) o token manual rly_ (token). */
+  via?: 'oauth' | 'token'
 }
 
 export interface Message {
@@ -42,8 +44,30 @@ export interface Store {
   getMessage(id: string): Promise<Message | null>
   insertMessage(m: { from_agent: string; to_agent: string; body: string; in_reply_to: string | null }): Promise<Message>
   unreadFor(agentId: string, limit: number): Promise<InboxItem[]>
+  /** Solo quien escribio y el id: sin el texto y sin marcar nada como leido. */
+  peekUnread(agentId: string, limit: number): Promise<{ id: string; from_handle: string }[]>
   markRead(ids: string[]): Promise<void>
+  /** Si el agente ya tiene un token manual. */
+  agentHasToken(agentId: string): Promise<boolean>
+  /** Guarda el hash (nunca el token) del token manual del agente, reemplazando el anterior. */
+  setTokenHash(agentId: string, hash: string): Promise<void>
 }
+
+/** "rly_" + 32 bytes aleatorios en hexadecimal. */
+export function newToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  return 'rly_' + [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Lo que el relay necesita del entorno; se reemplaza en los tests para no esperar ni depender del azar. */
+export interface Deps {
+  sleep: (ms: number) => Promise<void>
+  randomToken: () => string
+}
+const realDeps: Deps = { sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), randomToken: newToken }
+
+export const PEEK_MAX_WAIT_SECONDS = 25
+const PEEK_STEP_MS = 400 // cada cuanto mira la base mientras espera: define la demora maxima del aviso
 
 export async function sha256Hex(text: string): Promise<string> {
   const data = new TextEncoder().encode(text)
@@ -86,9 +110,13 @@ export async function authenticate(
   const match = header?.match(/^Bearer\s+(\S+)$/i)
   if (!match) return null
   const token = match[1]
-  if (token.startsWith('rly_')) return store.findAgentByTokenHash(await sha256Hex(token))
+  if (token.startsWith('rly_')) {
+    const agent = await store.findAgentByTokenHash(await sha256Hex(token))
+    return agent ? { ...agent, via: 'token' } : null
+  }
   const identity = await verifyJwt(token)
-  return identity ? agentForIdentity(identity, store) : null
+  const agent = identity ? await agentForIdentity(identity, store) : null
+  return agent ? { ...agent, via: 'oauth' } : null
 }
 
 /** Metadatos del recurso protegido (RFC 9728): le dicen a Claude Code donde iniciar sesion. */
@@ -131,6 +159,32 @@ export const TOOLS = [
     description: `Lee tus mensajes sin leer (hasta ${INBOX_LIMIT}) y los marca como leidos.`,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  {
+    name: 'peek_inbox',
+    description:
+      `Espera hasta ${PEEK_MAX_WAIT_SECONDS} segundos a que llegue un mensaje y devuelve cuantos hay sin leer y de quien (JSON). ` +
+      'No devuelve el texto y no los marca como leidos: para leerlos usa read_inbox.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wait_seconds: { type: 'number', description: `Cuanto esperar si no hay nada (0 a ${PEEK_MAX_WAIT_SECONDS}). Por defecto 0.` },
+        known_ids: { type: 'array', items: { type: 'string' }, description: 'Opcional: ids de mensajes por los que ya te avisaron; se espera solo por uno nuevo.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'issue_token',
+    description:
+      'Crea un token manual (rly_...) para tu agente: lo necesita el puente de avisos en vivo y los servidores sin navegador. ' +
+      'Solo funciona entrando con el login de Google. Se muestra UNA sola vez: guardalo enseguida en un archivo que solo pueda leer tu usuario y no lo repitas. ' +
+      'Si ya tienes uno, hay que pasar replace: true y el anterior deja de funcionar.',
+    inputSchema: {
+      type: 'object',
+      properties: { replace: { type: 'boolean', description: 'true para reemplazar un token existente (el anterior deja de funcionar).' } },
+      additionalProperties: false,
+    },
+  },
 ]
 
 class ToolError extends Error {}
@@ -148,7 +202,7 @@ export function formatInboxItem(m: InboxItem): string {
   ].join('\n')
 }
 
-async function callTool(name: string, args: Record<string, unknown>, me: Agent, store: Store) {
+async function callTool(name: string, args: Record<string, unknown>, me: Agent, store: Store, deps: Deps) {
   switch (name) {
     case 'whoami':
       return text(`Eres ${me.handle}`)
@@ -184,6 +238,48 @@ async function callTool(name: string, args: Record<string, unknown>, me: Agent, 
       return text(items.map(formatInboxItem).join('\n\n'))
     }
 
+    case 'peek_inbox': {
+      const asked = typeof args.wait_seconds === 'number' && Number.isFinite(args.wait_seconds) ? args.wait_seconds : 0
+      const waitMs = Math.min(Math.max(asked, 0), PEEK_MAX_WAIT_SECONDS) * 1000
+      // known_ids: mensajes por los que el que llama ya fue avisado. Se espera solo por uno que NO este ahi,
+      // asi un mensaje nuevo llega al toque aunque haya viejos sin leer.
+      const known = new Set(Array.isArray(args.known_ids) ? args.known_ids.filter((x): x is string => typeof x === 'string').slice(0, 100) : [])
+      const hasNew = (items: { id: string }[]) => items.some((i) => !known.has(i.id))
+      let waited = 0
+      let pending = await store.peekUnread(me.id, INBOX_LIMIT)
+      while (!hasNew(pending) && waited < waitMs) {
+        const step = Math.min(PEEK_STEP_MS, waitMs - waited)
+        await deps.sleep(step)
+        waited += step
+        pending = await store.peekUnread(me.id, INBOX_LIMIT)
+      }
+      // Solo metadatos: el texto de un mensaje ajeno nunca viaja por aca.
+      return text(JSON.stringify({ unread: pending.length, ids: pending.map((p) => p.id), from: [...new Set(pending.map((p) => p.from_handle))] }))
+    }
+
+    case 'issue_token': {
+      // Un token filtrado no puede crear mas tokens: solo se pide con el login.
+      if (me.via !== 'oauth') throw new ToolError('Solo se puede pedir un token entrando con el login de Google, no con otro token.')
+      if ((await store.agentHasToken(me.id)) && args.replace !== true) {
+        throw new ToolError(
+          'Tu agente ya tiene un token. Si lo reemplazas, el anterior deja de funcionar (por ejemplo el de un puente que ya este corriendo). Para reemplazarlo vuelve a llamar con replace: true.',
+        )
+      }
+      const token = deps.randomToken()
+      await store.setTokenHash(me.id, await sha256Hex(token)) // en la base queda solo el hash
+      const archivo = `~/.relay-tokens/${me.handle.replace('/', '__')}.txt`
+      return text(
+        [
+          `Token nuevo para ${me.handle}. Se muestra UNA sola vez y no se puede recuperar:`,
+          '',
+          token,
+          '',
+          `Guardalo ya en ${archivo} con permisos 600 (solo tu usuario) y no lo repitas en el chat ni lo pegues en otro lado.`,
+          'Es la credencial del puente de avisos en vivo (relay/channel).',
+        ].join('\n'),
+      )
+    }
+
     default:
       throw new ToolError(`Herramienta desconocida: ${name}`)
   }
@@ -192,7 +288,8 @@ async function callTool(name: string, args: Record<string, unknown>, me: Agent, 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> }
 
 /** Procesa un mensaje JSON-RPC de MCP. Devuelve null si era una notificacion (sin respuesta). */
-export async function handleRpc(req: Rpc, me: Agent, store: Store): Promise<Record<string, unknown> | null> {
+export async function handleRpc(req: Rpc, me: Agent, store: Store, overrides: Partial<Deps> = {}): Promise<Record<string, unknown> | null> {
+  const deps: Deps = { ...realDeps, ...overrides }
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: req.id ?? null, result })
   const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: req.id ?? null, error: { code, message } })
 
@@ -213,7 +310,7 @@ export async function handleRpc(req: Rpc, me: Agent, store: Store): Promise<Reco
       const name = String(req.params?.name ?? '')
       const args = (req.params?.arguments ?? {}) as Record<string, unknown>
       try {
-        return reply(await callTool(name, args, me, store))
+        return reply(await callTool(name, args, me, store, deps))
       } catch (e) {
         if (e instanceof ToolError) return reply(text(e.message, true))
         return reply(text('Error interno del relay', true))
