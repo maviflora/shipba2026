@@ -2,5 +2,19 @@
   "name": "proxy",
   "version": "0.1.0",
   "description": "Frena datos confidenciales antes de que lleguen a Claude",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "dashboardUrl": {
+      "type": "string",
+      "title": "Dashboard de IT",
+      "description": "Dirección que recibe el aviso de cada bloqueo. Vacía: no se avisa.",
+      "default": "http://127.0.0.1:3000"
+    },
+    "persona": {
+      "type": "string",
+      "title": "Empleado",
+      "description": "Nombre y área que ve IT, por ejemplo: Laura (Marketing)",
+      "default": ""
+    }
+  }
 }
